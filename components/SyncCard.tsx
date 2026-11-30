@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react";
 import { getDevice, getSyncStatus, removeDevices, setDeviceName, syncConfigured, syncNow } from "@/lib/sync";
 import { useStoreVersion } from "@/lib/store";
-import { isActiveDevice } from "@/lib/syncCore";
+import { visibleDevices } from "@/lib/syncCore";
 
 function since(at: number) {
   const min = Math.round((Date.now() - at) / 60000);
@@ -30,10 +30,10 @@ export default function SyncCard() {
   if (!mounted) return null;
   const device = getDevice();
   const status = getSyncStatus();
-  const devices = Object.entries(status?.devices || {})
-    .filter(([id, d]) => id === device.id || isActiveDevice(d))
-    .sort((a, b) => (a[0] === device.id ? -1 : b[0] === device.id ? 1 : b[1].at - a[1].at));
-  const others = devices.filter(([id]) => id !== device.id).map(([id]) => id);
+  const all = status?.devices || {};
+  const devices = visibleDevices(all, device.id);
+  // „Liste aufräumen“ nimmt auch die ausgeblendeten Doppel und leeren Einträge mit
+  const others = Object.keys(all).filter((id) => id !== device.id && !all[id].removed);
 
   return (
     <section className="card">
@@ -116,7 +116,7 @@ export default function SyncCard() {
               );
             })}
           </ul>
-          {others.length > 1 && (
+          {devices.length > 2 && (
             <>
               <button
                 className="secondary"

@@ -61,6 +61,12 @@ export function isTabletLayout() {
   return typeof window !== "undefined" && window.matchMedia(TABLET_QUERY).matches;
 }
 
+// Nach einem Abbruch: so lange still neu versuchen (Wartezeiten zwischen den Versuchen wachsen) …
+const RETRY_BUDGET_MS = 5 * 60 * 1000;
+const RETRY_DELAYS = [500, 2000, 5000, 10000, 20000, 30000];
+// … und danach noch so lange von selbst weitermachen, sobald das Internet zurück ist
+const RESUME_LATER_MS = 20 * 60 * 1000;
+
 export default function PlayerProvider({ children }: { children: React.ReactNode }) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const engineRef = useRef<"audio" | "spotify" | null>(null);
@@ -72,6 +78,9 @@ export default function PlayerProvider({ children }: { children: React.ReactNode
   const retryCountRef = useRef(0);
   const goodPosRef = useRef(0);
   const lastRetryPosRef = useRef(0);
+  const streakStartRef = useRef(0);
+  // Nach dem Aufgeben: diese Folge an dieser Stelle fortsetzen, sobald das Netz zurück ist
+  const pendingResumeRef = useRef<{ id: string; at: number; until: number } | null>(null);
   const [current, setCurrent] = useState<MediaItem | null>(null);
   const [more, setMore] = useState<MediaItem[]>([]);
   // ganze Liste der aktuellen Playlist/Sendung (für „nächstes Lied“-Anzeige)
@@ -125,7 +134,10 @@ export default function PlayerProvider({ children }: { children: React.ReactNode
       if (engineRef.current !== "audio" || recoveringRef.current) return;
       goodPosRef.current = a.currentTime;
       // Läuft wieder eine Weile ohne Fehler: Zähler für Wiederholungen zurücksetzen
-      if (retryCountRef.current && a.currentTime - lastRetryPosRef.current > 30) retryCountRef.current = 0;
+      if (retryCountRef.current && a.currentTime - lastRetryPosRef.current > 30) {
+        retryCountRef.current = 0;
+        streakStartRef.current = 0;
+      }
       setPosition(a.currentTime);
       if (isFinite(a.duration)) setDuration(a.duration);
       const item = currentRef.current;
@@ -149,22 +161,51 @@ export default function PlayerProvider({ children }: { children: React.ReactNode
       if (item) saveProgress(item, 0, a.duration || 0, true);
       log("info", "Folge zu Ende – Wiedergabe gestoppt");
     };
-    const waitOnline = () =>
+    // Kurz warten – aufwachen, sobald das Netz zurück ist oder die App wieder sichtbar wird
+    const nap = (ms: number) =>
       new Promise<void>((resolve) => {
-        if (navigator.onLine) return resolve();
         const done = () => {
           window.removeEventListener("online", done);
+          document.removeEventListener("visibilitychange", onVis);
           window.clearTimeout(t);
           resolve();
         };
-        const t = window.setTimeout(done, 60000);
+        const onVis = () => document.visibilityState === "visible" && done();
+        const t = window.setTimeout(done, ms);
         window.addEventListener("online", done);
+        document.addEventListener("visibilitychange", onVis);
       });
+
+    // Ist das Internet wirklich da? (navigator.onLine meldet bei schwachem WLAN oft „online“, obwohl nichts durchgeht)
+    const reachable = async () => {
+      if (!navigator.onLine) return false;
+      const ctrl = new AbortController();
+      const t = window.setTimeout(() => ctrl.abort(), 6000);
+      try {
+        const res = await fetch(`/api/version?ping=${Date.now()}`, { cache: "no-store", signal: ctrl.signal });
+        return res.ok;
+      } catch {
+        return false;
+      } finally {
+        window.clearTimeout(t);
+      }
+    };
+
+    const stillWanted = (item: MediaItem) =>
+      currentRef.current?.id === item.id && engineRef.current === "audio" && wantPlayRef.current;
 
     // Folge an derselben Stelle neu laden (z. B. Verbindung kurz weg, Adresse des Podcast-Servers abgelaufen)
     const recover = async (item: MediaItem, at: number, attempt: number) => {
-      await waitOnline();
-      if (currentRef.current?.id !== item.id || engineRef.current !== "audio" || !wantPlayRef.current) {
+      // Erst warten, bis das Netz wirklich wieder geht – das verbraucht keinen Versuch
+      let waited = false;
+      while (!(await reachable())) {
+        if (!stillWanted(item)) break;
+        if (Date.now() - streakStartRef.current > RETRY_BUDGET_MS) return giveUp(item, at);
+        if (!waited) log("info", "Warte auf Internet …");
+        waited = true;
+        await nap(5000);
+      }
+      if (!stillWanted(item)) {
         recoveringRef.current = false;
         return;
       }
@@ -182,25 +223,66 @@ export default function PlayerProvider({ children }: { children: React.ReactNode
         await a.play();
         lastRetryPosRef.current = resumeAt;
         recoveringRef.current = false;
+        pendingResumeRef.current = null;
         setError(null);
         log("ok", `Folge läuft wieder ab ${Math.round(resumeAt)} s (Versuch ${attempt})`);
       } catch (e) {
-        // play() scheitert meist zusammen mit einem neuen error-Ereignis; das übernimmt den nächsten Versuch
         log("error", `Neuer Versuch ${attempt}: ${(e as Error).message}`);
+        // Meist kommt zugleich ein neues error-Ereignis, das plant den nächsten Versuch.
+        // Ohne Fehler am Audio (z. B. Abspielen vom System blockiert): selbst noch einmal ansetzen.
         if (a.error == null) {
-          recoveringRef.current = false;
-          giveUp(item, at);
+          if ((e as Error).name === "NotAllowedError") return giveUp(item, at);
+          scheduleRetry(item, at);
         }
       }
     };
 
+    const scheduleRetry = (item: MediaItem, at: number) => {
+      if (!wantPlayRef.current || Date.now() - streakStartRef.current > RETRY_BUDGET_MS) return giveUp(item, at);
+      retryCountRef.current += 1;
+      const attempt = retryCountRef.current;
+      recoveringRef.current = true;
+      const delay = RETRY_DELAYS[Math.min(attempt - 1, RETRY_DELAYS.length - 1)];
+      nap(delay).then(() => recover(item, at, attempt));
+    };
+
     const giveUp = (item: MediaItem, at: number) => {
+      const wanted = wantPlayRef.current;
       recoveringRef.current = false;
       wantPlayRef.current = false;
       setPlaying(false);
       saveProgress(item, at, durationRef.current || 0);
       setError("Diese Folge lässt sich gerade nicht abspielen.");
+      // Kommt das Netz bald zurück, geht es trotzdem von selbst weiter (nicht, wenn jemand auf Pause gedrückt hat)
+      if (!wanted) return;
+      pendingResumeRef.current = { id: item.id, at, until: Date.now() + RESUME_LATER_MS };
+      log("error", "Folge angehalten – geht von selbst weiter, sobald das Internet wieder da ist");
     };
+
+    // Nach dem Aufgeben: Netz wieder da oder App wieder offen → noch einmal still fortsetzen
+    const resumeLater = async () => {
+      const p = pendingResumeRef.current;
+      const item = currentRef.current;
+      if (!p || recoveringRef.current || !item || item.id !== p.id || engineRef.current !== "audio") return;
+      if (Date.now() > p.until) {
+        pendingResumeRef.current = null;
+        return;
+      }
+      if (!(await reachable())) return;
+      if (pendingResumeRef.current !== p) return;
+      pendingResumeRef.current = null;
+      log("info", `Internet wieder da – Folge geht ab ${Math.round(p.at)} s weiter`);
+      wantPlayRef.current = true;
+      retryCountRef.current = 0;
+      streakStartRef.current = Date.now();
+      recoveringRef.current = true;
+      setPlaying(true);
+      recover(item, p.at, 1);
+    };
+    const onVisResume = () => document.visibilityState === "visible" && resumeLater();
+    window.addEventListener("online", resumeLater);
+    document.addEventListener("visibilitychange", onVisResume);
+    const resumeTimer = window.setInterval(resumeLater, 30000);
 
     const onError = () => {
       if (engineRef.current !== "audio") return;
@@ -212,11 +294,8 @@ export default function PlayerProvider({ children }: { children: React.ReactNode
         setError("Diese Folge lässt sich gerade nicht abspielen.");
         return;
       }
-      if (!wantPlayRef.current || retryCountRef.current >= 3) return giveUp(item, at);
-      retryCountRef.current += 1;
-      const attempt = retryCountRef.current;
-      recoveringRef.current = true;
-      window.setTimeout(() => recover(item, at, attempt), [500, 2000, 5000][attempt - 1] ?? 5000);
+      if (!recoveringRef.current && retryCountRef.current === 0) streakStartRef.current = Date.now();
+      scheduleRetry(item, at);
     };
     a.addEventListener("timeupdate", onTime);
     a.addEventListener("play", onPlay);
@@ -230,6 +309,9 @@ export default function PlayerProvider({ children }: { children: React.ReactNode
       a.removeEventListener("pause", onPause);
       a.removeEventListener("ended", onEnded);
       a.removeEventListener("error", onError);
+      window.removeEventListener("online", resumeLater);
+      document.removeEventListener("visibilitychange", onVisResume);
+      window.clearInterval(resumeTimer);
     };
   }, []);
 
@@ -269,6 +351,7 @@ export default function PlayerProvider({ children }: { children: React.ReactNode
 
   const pauseAll = useCallback(() => {
     wantPlayRef.current = false;
+    pendingResumeRef.current = null;
     audioRef.current?.pause();
     if (engineRef.current === "spotify") spotifyRef.current.sdk()?.pause();
   }, []);
@@ -278,6 +361,7 @@ export default function PlayerProvider({ children }: { children: React.ReactNode
       setError(null);
       retryCountRef.current = 0;
       recoveringRef.current = false;
+      pendingResumeRef.current = null;
       goodPosRef.current = 0;
       wantPlayRef.current = item.kind === "episode";
       currentRef.current = item;
@@ -397,6 +481,7 @@ export default function PlayerProvider({ children }: { children: React.ReactNode
         a.play().catch((e) => log("error", `Weiterspielen: ${(e as Error).message}`));
       } else {
         wantPlayRef.current = false;
+        pendingResumeRef.current = null;
         a.pause();
       }
     } else if (engineRef.current === "spotify") {

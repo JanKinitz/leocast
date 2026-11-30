@@ -51,19 +51,47 @@ export function mergeStates(a: SyncState, b: SyncState): SyncState {
 
 const DAY = 24 * 3600 * 1000;
 
+/**
+ * Leerer Eintrag ohne eigenen Namen? Entsteht z. B., wenn ein Leocast-Link in WhatsApp, Gmail oder einem anderen
+ * eingebauten Browser aufgeht: Der hat einen eigenen Speicher und meldet sich als neues „Handy“ an.
+ * Ohne gespeicherte Folgen und ohne Spotify sagt so ein Eintrag nichts aus.
+ */
+export function isPlaceholderDevice(d: DeviceInfo): boolean {
+  return ["", "Handy", "Tablet", "Computer"].includes((d.name || "").trim()) && !Object.keys(d.downloads || {}).length && !d.spotify;
+}
+
 /** Geräte, die sich lange nicht gemeldet haben, aus der gemeinsamen Liste werfen */
 export function pruneDevices(state: SyncState, now = Date.now()): SyncState {
   const devices: Record<string, DeviceInfo> = {};
   for (const [id, d] of Object.entries(state.devices)) {
     const last = Math.max(d.seen || 0, d.at || 0);
-    if (d.removed ? last > now - 90 * DAY : last > now - 45 * DAY) devices[id] = d;
+    const keepFor = d.removed ? 90 * DAY : isPlaceholderDevice(d) ? 3 * DAY : 45 * DAY;
+    if (last > now - keepFor) devices[id] = d;
   }
   return { ...state, devices };
 }
 
-/** In der Liste zeigen? Nur Geräte, die sich in den letzten 30 Tagen gemeldet haben */
+/** In der Liste zeigen? Nur echte Geräte, die sich in den letzten 30 Tagen gemeldet haben */
 export function isActiveDevice(d: DeviceInfo, now = Date.now()): boolean {
-  return !d.removed && Boolean(d.name) && Boolean(d.seen) && (d.seen as number) > now - 30 * DAY;
+  return (
+    !d.removed && Boolean(d.name) && !isPlaceholderDevice(d) && Boolean(d.seen) && (d.seen as number) > now - 30 * DAY
+  );
+}
+
+/** Liste fürs Anzeigen: dieses Gerät zuerst, je Name nur der zuletzt gesehene Eintrag */
+export function visibleDevices(all: Record<string, DeviceInfo>, ownId: string, now = Date.now()): [string, DeviceInfo][] {
+  const last = (d: DeviceInfo) => Math.max(d.seen || 0, d.at || 0);
+  const own = all[ownId];
+  const byName = new Map<string, [string, DeviceInfo]>();
+  for (const [id, d] of Object.entries(all)) {
+    if (id === ownId || !isActiveDevice(d, now)) continue;
+    const name = d.name.trim().toLowerCase();
+    if (own && name === own.name.trim().toLowerCase()) continue;
+    const prev = byName.get(name);
+    if (!prev || last(d) > last(prev[1])) byName.set(name, [id, d]);
+  }
+  const others = [...byName.values()].sort((a, b) => last(b[1]) - last(a[1]));
+  return own ? [[ownId, own], ...others] : others;
 }
 
 /** Gleicher Inhalt? (um unnötige Schreibvorgänge zu sparen) */
