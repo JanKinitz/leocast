@@ -83,6 +83,8 @@ export default function PlayerProvider({ children }: { children: React.ReactNode
   // Nach dem Aufgeben: diese Folge an dieser Stelle fortsetzen, sobald das Netz zurück ist
   const pendingResumeRef = useRef<{ id: string; at: number; until: number } | null>(null);
   const lastDurRef = useRef(0);
+  // Läuft die aktuelle Quelle schon wirklich (erste Sekunde gehört)? Erst dann darf der Wachhund eingreifen.
+  const startedRef = useRef(false);
   const swapRef = useRef<(item: MediaItem) => Promise<void>>(async () => {});
   const [current, setCurrent] = useState<MediaItem | null>(null);
   const [more, setMore] = useState<MediaItem[]>([]);
@@ -141,6 +143,7 @@ export default function PlayerProvider({ children }: { children: React.ReactNode
     };
     const onTime = () => {
       if (engineRef.current !== "audio" || recoveringRef.current) return;
+      if (!a.paused && a.readyState >= 3) startedRef.current = true;
       goodPosRef.current = a.currentTime;
       if (isFinite(a.duration) && a.duration > 0) lastDurRef.current = a.duration;
       // Läuft wieder eine Weile ohne Fehler: Zähler für Wiederholungen zurücksetzen
@@ -225,7 +228,14 @@ export default function PlayerProvider({ children }: { children: React.ReactNode
     const loadAt = async (src: string, at: number) => {
       const oldDur = lastDurRef.current;
       await new Promise<void>((resolve, reject) => {
+        // Hängt das Laden ohne Fehler, nach 20 s abbrechen und neu versuchen
+        const timer = window.setTimeout(() => {
+          a.removeEventListener("loadedmetadata", ok);
+          a.removeEventListener("error", bad);
+          reject(new Error("Laden dauert zu lange"));
+        }, 20000);
         const ok = () => {
+          window.clearTimeout(timer);
           a.removeEventListener("error", bad);
           const d = a.duration;
           const diff = oldDur && isFinite(d) ? d - oldDur : 0;
@@ -240,6 +250,7 @@ export default function PlayerProvider({ children }: { children: React.ReactNode
           resolve();
         };
         const bad = () => {
+          window.clearTimeout(timer);
           a.removeEventListener("loadedmetadata", ok);
           reject(new Error(a.error?.message || "Laden fehlgeschlagen"));
         };
@@ -248,7 +259,10 @@ export default function PlayerProvider({ children }: { children: React.ReactNode
         a.src = src;
         a.load();
       });
-      await a.play();
+      await Promise.race([
+        a.play(),
+        new Promise((_, reject) => window.setTimeout(() => reject(new Error("Abspielen startet nicht")), 20000)),
+      ]);
     };
 
     // Folge an derselben Stelle neu laden (z. B. Verbindung kurz weg, Adresse des Podcast-Servers abgelaufen)
@@ -274,6 +288,7 @@ export default function PlayerProvider({ children }: { children: React.ReactNode
       try {
         const { src, from } = await playableSrc(item.audioUrl!);
         const resumeAt = Math.max(0, at - 2);
+        startedRef.current = false;
         await loadAt(src, resumeAt);
         lastRetryPosRef.current = resumeAt;
         pendingResumeRef.current = null;
@@ -351,7 +366,15 @@ export default function PlayerProvider({ children }: { children: React.ReactNode
     const watchdog = window.setInterval(() => {
       resumeLater();
       const item = currentRef.current;
-      if (engineRef.current !== "audio" || !item?.audioUrl || !wantPlayRef.current || recoveringRef.current || a.paused || a.ended) {
+      if (
+        engineRef.current !== "audio" ||
+        !item?.audioUrl ||
+        !wantPlayRef.current ||
+        !startedRef.current ||
+        recoveringRef.current ||
+        a.paused ||
+        a.ended
+      ) {
         stuckSince = 0;
         return;
       }
@@ -514,6 +537,7 @@ export default function PlayerProvider({ children }: { children: React.ReactNode
       recoveringRef.current = false;
       goodPosRef.current = 0;
       lastDurRef.current = 0;
+      startedRef.current = false;
       wantPlayRef.current = item.kind === "episode";
       currentRef.current = item;
       setCurrent(item);
@@ -605,6 +629,11 @@ export default function PlayerProvider({ children }: { children: React.ReactNode
         }
       } catch (e) {
         const msg = (e as Error).message;
+        // Abspielen wurde von einer neuen Quelle abgelöst (Wiederherstellung läuft) oder vom Nutzer: kein Fehler
+        if ((e as Error).name === "AbortError" || recoveringRef.current) {
+          log("info", `Start abgelöst: ${msg}`);
+          return;
+        }
         setError(msg.includes("bereit") ? "Musik startet gleich – bitte noch einmal tippen." : "Das hat nicht geklappt.");
         log("error", `Abspielen: ${msg}`);
       }
