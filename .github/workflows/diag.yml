@@ -5,21 +5,18 @@ on:
 jobs:
   d:
     runs-on: ubuntu-latest
-    env:
-      VERCEL_GIT_COMMIT_SHA: ${{ github.sha }}
-    strategy:
-      fail-fast: false
-      matrix:
-        scenario: [A, C]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: npm install --no-audit --no-fund
-      - run: npm run build
-      - run: npm install --no-save playwright@1.49.1 && npx playwright install --with-deps chromium
       - run: |
-          npx next start -H 127.0.0.1 -p 3000 &
-          sleep 6
-          node scripts/test-abbruch.mjs ${{ matrix.scenario }}
+          curl -s https://cdn.audiorella.com/podcasts/1786-laluna-traumreisen-zum-einschlafen/feed.rss -o f.xml
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          ns={'itunes':'http://www.itunes.com/dtds/podcast-1.0.dtd','atom':'http://www.w3.org/2005/Atom'}
+          r=ET.parse('f.xml').getroot()
+          ch=r.find('channel')
+          print("atom links:",[ (l.get('rel'),l.get('href')) for l in ch.findall('atom:link',ns)])
+          print("lastBuildDate", ch.findtext('lastBuildDate'))
+          for i,it in enumerate(ch.findall('item')):
+              if i<40 or i%10==0:
+                  print(i, it.findtext('pubDate'), '| ep', it.findtext('itunes:episode',namespaces=ns), '| s', it.findtext('itunes:season',namespaces=ns), '|', it.findtext('itunes:episodeType',namespaces=ns), '|', it.findtext('title')[:60])
+          print("total", len(ch.findall('item')))
+          PY
