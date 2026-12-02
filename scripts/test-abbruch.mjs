@@ -72,36 +72,6 @@ for (let i = 0; i < 9; i++) {
 console.log(ts(), "=== Netz AUS");
 if (scenario === "C") blockMedia = true;
 else await context.setOffline(true);
-let blockMedia = false;
-if (scenario === "C") {
-  await page.route(/audiorella/, async (route) => {
-    const req = route.request();
-    if (req.resourceType() === "fetch") return route.abort(); // kein Vorladen
-    if (req.resourceType() !== "media") return route.continue();
-    if (blockMedia) return route.abort("internetdisconnected");
-    // Nur kleine Häppchen ausliefern, damit der Player immer wieder nachladen muss
-    const m = /bytes=(\d+)-/.exec(req.headers()["range"] || "");
-    const start = m ? Number(m[1]) : 0;
-    const end = start + 400000 - 1;
-    try {
-      const res = await route.fetch({ headers: { ...req.headers(), range: `bytes=${start}-${end}` } });
-      const body = await res.body();
-      const total = (/\/(\d+)/.exec(res.headers()["content-range"] || "") || [])[1];
-      await route.fulfill({
-        status: 206,
-        body,
-        headers: {
-          "content-type": "audio/mpeg",
-          "accept-ranges": "bytes",
-          "content-range": `bytes ${start}-${start + body.length - 1}/${total}`,
-          "access-control-allow-origin": "*",
-        },
-      });
-    } catch {
-      route.abort().catch(() => {});
-    }
-  });
-}
 if (scenario === "B") {
   // In noch nicht geladenen Bereich springen, damit der Player wirklich Daten braucht
   for (let i = 0; i < 25; i++) await page.locator('[aria-label="30 Sekunden vor"]').first().click().catch(() => {});
