@@ -22,7 +22,16 @@ const dump = async () => {
 };
 await page.goto(`${base}/`, { waitUntil: "load" });
 await page.evaluate(() => localStorage.clear());
-await page.goto(`${base}/sendung/${scenario === "B" ? "bleib-entspannt" : "laluna"}`, { waitUntil: "load" });
+await page.waitForTimeout(3000);
+for (let i = 0; i < 3; i++) {
+  try {
+    await page.goto(`${base}/sendung/${scenario === "B" ? "bleib-entspannt" : "laluna"}`, { waitUntil: "load" });
+    break;
+  } catch (e) {
+    console.log("goto:", e.message.split("\n")[0]);
+    await page.waitForTimeout(3000);
+  }
+}
 await page.waitForTimeout(8000);
 await page.locator(".tile").first().click();
 for (let i = 0; i < 9; i++) {
