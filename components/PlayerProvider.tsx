@@ -3,11 +3,12 @@
 // Ein gemeinsamer Player für Podcast-Folgen (eigener Audio-Player) und Spotify-Titel (Web Playback SDK).
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { MediaItem } from "@/lib/library";
-import { playableSrc } from "@/lib/offline";
+import { isBuffered, playableSrc, prefetchEpisode } from "@/lib/offline";
+import { startKeepAlive, stopKeepAlive } from "@/lib/keepAlive";
 import { getProgress, saveProgress } from "@/lib/store";
 import { hasSpotify, musicContinuous } from "@/lib/spotify";
 import { log } from "@/lib/diagnostics";
-import { setAppPlaying } from "@/lib/appState";
+import { setAppHold, setAppPlaying } from "@/lib/appState";
 import { podcastById } from "@/lib/library";
 import { getMarkers, getStartMode } from "@/lib/markers";
 import { useSpotifyPlayer, type SdkState } from "./useSpotifyPlayer";
@@ -81,6 +82,8 @@ export default function PlayerProvider({ children }: { children: React.ReactNode
   const streakStartRef = useRef(0);
   // Nach dem Aufgeben: diese Folge an dieser Stelle fortsetzen, sobald das Netz zurück ist
   const pendingResumeRef = useRef<{ id: string; at: number; until: number } | null>(null);
+  const lastDurRef = useRef(0);
+  const swapRef = useRef<(item: MediaItem) => Promise<void>>(async () => {});
   const [current, setCurrent] = useState<MediaItem | null>(null);
   const [more, setMore] = useState<MediaItem[]>([]);
   // ganze Liste der aktuellen Playlist/Sendung (für „nächstes Lied“-Anzeige)
@@ -117,7 +120,9 @@ export default function PlayerProvider({ children }: { children: React.ReactNode
     setPosition(s.position);
     setDuration(s.duration);
   }, []);
-  const spotifyHook = useSpotifyPlayer(spotifyEnabled, onSdkState);
+  // Während eine Podcast-Folge läuft, Spotify im Hintergrund in Ruhe lassen (keine Neuverbindung, die stören könnte)
+  const spotifyIdle = useCallback(() => engineRef.current !== "audio", []);
+  const spotifyHook = useSpotifyPlayer(spotifyEnabled, onSdkState, spotifyIdle);
   const spotifyRef = useRef(spotifyHook);
   spotifyRef.current = spotifyHook;
   const positionRef = useRef(0);
@@ -130,9 +135,14 @@ export default function PlayerProvider({ children }: { children: React.ReactNode
     const a = new Audio();
     a.preload = "auto";
     audioRef.current = a;
+
+    const session = (state: MediaSessionPlaybackState) => {
+      if ("mediaSession" in navigator) navigator.mediaSession.playbackState = state;
+    };
     const onTime = () => {
       if (engineRef.current !== "audio" || recoveringRef.current) return;
       goodPosRef.current = a.currentTime;
+      if (isFinite(a.duration) && a.duration > 0) lastDurRef.current = a.duration;
       // Läuft wieder eine Weile ohne Fehler: Zähler für Wiederholungen zurücksetzen
       if (retryCountRef.current && a.currentTime - lastRetryPosRef.current > 30) {
         retryCountRef.current = 0;
@@ -146,17 +156,25 @@ export default function PlayerProvider({ children }: { children: React.ReactNode
         saveProgress(item, a.currentTime, a.duration || 0);
       }
     };
-    const onPlay = () => engineRef.current === "audio" && setPlaying(true);
+    const onPlay = () => {
+      if (engineRef.current !== "audio") return;
+      setPlaying(true);
+      session("playing");
+    };
     const onPause = () => {
       if (engineRef.current !== "audio" || recoveringRef.current) return;
       setPlaying(false);
+      session("paused");
       const item = currentRef.current;
       if (item) saveProgress(item, a.currentTime, a.duration || 0);
+      // Android hat angehalten (nicht wir): z. B. Anruf, Wecker, andere App. Merken für das Protokoll.
+      if (wantPlayRef.current && !a.ended && !a.error) log("info", `Vom System angehalten bei ${Math.round(a.currentTime)} s`);
     };
     const onEnded = () => {
       // Kein automatisches Weiterspielen: Folge zu Ende = Stille
       wantPlayRef.current = false;
       setPlaying(false);
+      session("none");
       const item = currentRef.current;
       if (item) saveProgress(item, 0, a.duration || 0, true);
       log("info", "Folge zu Ende – Wiedergabe gestoppt");
@@ -194,46 +212,80 @@ export default function PlayerProvider({ children }: { children: React.ReactNode
     const stillWanted = (item: MediaItem) =>
       currentRef.current?.id === item.id && engineRef.current === "audio" && wantPlayRef.current;
 
+    const finishRecovery = () => {
+      recoveringRef.current = false;
+      stopKeepAlive();
+      setAppHold(false);
+    };
+
+    /**
+     * Neue Quelle laden und an der Stelle `at` weiterspielen. Hat die neue Datei eine andere Länge
+     * (Werbung wird bei jedem Abruf neu eingefügt), wird die Stelle um den Unterschied verschoben.
+     */
+    const loadAt = async (src: string, at: number) => {
+      const oldDur = lastDurRef.current;
+      await new Promise<void>((resolve, reject) => {
+        const ok = () => {
+          a.removeEventListener("error", bad);
+          const d = a.duration;
+          const diff = oldDur && isFinite(d) ? d - oldDur : 0;
+          let target = at;
+          if (Math.abs(diff) > 2 && Math.abs(diff) < 240) {
+            target = Math.max(0, at + diff);
+            setStoryAt((x) => (x == null ? x : x + diff));
+            setRelaxAt((x) => (x == null ? x : x + diff));
+            log("info", `Neue Datei ist ${Math.round(diff)} s ${diff > 0 ? "länger" : "kürzer"} (Werbung) – Stelle angepasst`);
+          }
+          a.currentTime = target;
+          resolve();
+        };
+        const bad = () => {
+          a.removeEventListener("loadedmetadata", ok);
+          reject(new Error(a.error?.message || "Laden fehlgeschlagen"));
+        };
+        a.addEventListener("loadedmetadata", ok, { once: true });
+        a.addEventListener("error", bad, { once: true });
+        a.src = src;
+        a.load();
+      });
+      await a.play();
+    };
+
     // Folge an derselben Stelle neu laden (z. B. Verbindung kurz weg, Adresse des Podcast-Servers abgelaufen)
     const recover = async (item: MediaItem, at: number, attempt: number) => {
-      // Erst warten, bis das Netz wirklich wieder geht – das verbraucht keinen Versuch
-      let waited = false;
-      while (!(await reachable())) {
-        if (!stillWanted(item)) break;
-        if (Date.now() - streakStartRef.current > RETRY_BUDGET_MS) return giveUp(item, at);
-        if (!waited) log("info", "Warte auf Internet …");
-        waited = true;
-        await nap(5000);
+      const buffered = await isBuffered(item.audioUrl!);
+      // Ohne vorgeladene Datei erst warten, bis das Netz wirklich wieder geht – das verbraucht keinen Versuch
+      if (!buffered) {
+        let waited = false;
+        while (!(await reachable())) {
+          if (!stillWanted(item)) break;
+          if (Date.now() - streakStartRef.current > RETRY_BUDGET_MS) return giveUp(item, at);
+          if (!waited) log("info", "Warte auf Internet …");
+          waited = true;
+          await nap(5000);
+          // Vielleicht ist das Vorladen inzwischen fertig geworden
+          if (await isBuffered(item.audioUrl!)) break;
+        }
       }
       if (!stillWanted(item)) {
-        recoveringRef.current = false;
+        finishRecovery();
         return;
       }
       try {
-        const { src } = await playableSrc(item.audioUrl!);
+        const { src, from } = await playableSrc(item.audioUrl!);
         const resumeAt = Math.max(0, at - 2);
-        a.addEventListener(
-          "loadedmetadata",
-          () => {
-            a.currentTime = resumeAt;
-          },
-          { once: true },
-        );
-        a.src = src;
-        await a.play();
+        await loadAt(src, resumeAt);
         lastRetryPosRef.current = resumeAt;
-        recoveringRef.current = false;
         pendingResumeRef.current = null;
+        finishRecovery();
+        setPlaying(true);
         setError(null);
-        log("ok", `Folge läuft wieder ab ${Math.round(resumeAt)} s (Versuch ${attempt})`);
+        log("ok", `Folge läuft wieder ab ${Math.round(resumeAt)} s (Versuch ${attempt}, ${from})`);
       } catch (e) {
         log("error", `Neuer Versuch ${attempt}: ${(e as Error).message}`);
-        // Meist kommt zugleich ein neues error-Ereignis, das plant den nächsten Versuch.
-        // Ohne Fehler am Audio (z. B. Abspielen vom System blockiert): selbst noch einmal ansetzen.
-        if (a.error == null) {
-          if ((e as Error).name === "NotAllowedError") return giveUp(item, at);
-          scheduleRetry(item, at);
-        }
+        if (!stillWanted(item)) return finishRecovery();
+        if ((e as Error).name === "NotAllowedError") return giveUp(item, at);
+        scheduleRetry(item, at);
       }
     };
 
@@ -242,20 +294,28 @@ export default function PlayerProvider({ children }: { children: React.ReactNode
       retryCountRef.current += 1;
       const attempt = retryCountRef.current;
       recoveringRef.current = true;
-      const delay = RETRY_DELAYS[Math.min(attempt - 1, RETRY_DELAYS.length - 1)];
-      nap(delay).then(() => recover(item, at, attempt));
+      setAppHold(true);
+      // Android soll weiter „Wiedergabe läuft“ sehen, solange wir es noch versuchen
+      startKeepAlive();
+      session("playing");
+      isBuffered(item.audioUrl!).then((buffered) => {
+        const delay = buffered ? 300 : RETRY_DELAYS[Math.min(attempt - 1, RETRY_DELAYS.length - 1)];
+        nap(delay).then(() => recover(item, at, attempt));
+      });
     };
 
     const giveUp = (item: MediaItem, at: number) => {
       const wanted = wantPlayRef.current;
-      recoveringRef.current = false;
+      finishRecovery();
       wantPlayRef.current = false;
       setPlaying(false);
+      session("paused");
       saveProgress(item, at, durationRef.current || 0);
       setError("Diese Folge lässt sich gerade nicht abspielen.");
       // Kommt das Netz bald zurück, geht es trotzdem von selbst weiter (nicht, wenn jemand auf Pause gedrückt hat)
       if (!wanted) return;
       pendingResumeRef.current = { id: item.id, at, until: Date.now() + RESUME_LATER_MS };
+      setAppHold(true);
       log("error", "Folge angehalten – geht von selbst weiter, sobald das Internet wieder da ist");
     };
 
@@ -266,26 +326,104 @@ export default function PlayerProvider({ children }: { children: React.ReactNode
       if (!p || recoveringRef.current || !item || item.id !== p.id || engineRef.current !== "audio") return;
       if (Date.now() > p.until) {
         pendingResumeRef.current = null;
+        setAppHold(false);
         return;
       }
-      if (!(await reachable())) return;
+      if (!(await isBuffered(item.audioUrl!)) && !(await reachable())) return;
       if (pendingResumeRef.current !== p) return;
       pendingResumeRef.current = null;
-      log("info", `Internet wieder da – Folge geht ab ${Math.round(p.at)} s weiter`);
+      log("info", `Folge geht ab ${Math.round(p.at)} s weiter`);
       wantPlayRef.current = true;
-      retryCountRef.current = 0;
+      retryCountRef.current = 1;
       streakStartRef.current = Date.now();
       recoveringRef.current = true;
+      setAppHold(true);
       setPlaying(true);
       recover(item, p.at, 1);
     };
     const onVisResume = () => document.visibilityState === "visible" && resumeLater();
     window.addEventListener("online", resumeLater);
     document.addEventListener("visibilitychange", onVisResume);
-    const resumeTimer = window.setInterval(resumeLater, 30000);
+
+    // Wachhund: Spielt die Folge laut Player, kommt aber seit 30 s nicht voran (Verbindung hängt ohne Fehler)?
+    let lastPos = -1;
+    let stuckSince = 0;
+    const watchdog = window.setInterval(() => {
+      resumeLater();
+      const item = currentRef.current;
+      if (engineRef.current !== "audio" || !item?.audioUrl || !wantPlayRef.current || recoveringRef.current || a.paused || a.ended) {
+        stuckSince = 0;
+        return;
+      }
+      if (a.currentTime !== lastPos) {
+        lastPos = a.currentTime;
+        stuckSince = 0;
+        return;
+      }
+      if (!stuckSince) stuckSince = Date.now();
+      else if (Date.now() - stuckSince > 30000) {
+        stuckSince = 0;
+        const at = goodPosRef.current;
+        log("error", `Folge hängt seit 30 s bei ${Math.round(at)} s – lade neu`);
+        if (!retryCountRef.current) streakStartRef.current = Date.now();
+        scheduleRetry(item, at);
+      }
+    }, 5000);
+
+    // Folge komplett vorgeladen: still auf die Datei im Gerät umschalten, dann stört ein Netz-Abbruch nicht mehr
+    const swapToBuffered = async (item: MediaItem) => {
+      if (currentRef.current?.id !== item.id || engineRef.current !== "audio" || recoveringRef.current) return;
+      if (!a.src.startsWith("http")) return; // spielt schon aus dem Gerät
+      const { src, from } = await playableSrc(item.audioUrl!);
+      if (from === "Internet" || currentRef.current?.id !== item.id || recoveringRef.current) return;
+      // Länge vergleichen: Nur umschalten, wenn es dieselbe Datei ist (gleiche Werbung)
+      const probe = new Audio();
+      probe.preload = "metadata";
+      const dur = await new Promise<number>((resolve) => {
+        probe.onloadedmetadata = () => resolve(probe.duration);
+        probe.onerror = () => resolve(NaN);
+        probe.src = src;
+      });
+      probe.removeAttribute("src");
+      const cur = a.duration;
+      if (!isFinite(dur) || !isFinite(cur) || Math.abs(dur - cur) > 0.5) {
+        log("info", "Vorgeladene Datei ist anders geschnitten – bleibt Ersatz für Abbrüche");
+        return;
+      }
+      if (currentRef.current?.id !== item.id || recoveringRef.current || !a.src.startsWith("http")) return;
+      const wasPlaying = !a.paused;
+      const at = a.currentTime;
+      recoveringRef.current = true;
+      try {
+        a.src = src;
+        await new Promise<void>((resolve, reject) => {
+          a.addEventListener(
+            "loadedmetadata",
+            () => {
+              a.currentTime = at;
+              resolve();
+            },
+            { once: true },
+          );
+          a.addEventListener("error", () => reject(new Error("Umschalten fehlgeschlagen")), { once: true });
+        });
+        if (wasPlaying) await a.play();
+        recoveringRef.current = false;
+        log("ok", `Spielt jetzt aus dem Gerät weiter (ab ${Math.round(at)} s)`);
+      } catch (e) {
+        log("error", `Umschalten: ${(e as Error).message}`);
+        recoveringRef.current = false;
+        // Dann die normale Wiederherstellung (die nimmt ebenfalls die vorgeladene Datei)
+        if (wasPlaying && stillWanted(item)) {
+          if (!retryCountRef.current) streakStartRef.current = Date.now();
+          scheduleRetry(item, at);
+        }
+      }
+    };
+    swapRef.current = swapToBuffered;
 
     const onError = () => {
-      if (engineRef.current !== "audio") return;
+      if (engineRef.current !== "audio" || recoveringRef.current) return;
       const item = currentRef.current;
       const err = a.error;
       const at = goodPosRef.current;
@@ -294,7 +432,7 @@ export default function PlayerProvider({ children }: { children: React.ReactNode
         setError("Diese Folge lässt sich gerade nicht abspielen.");
         return;
       }
-      if (!recoveringRef.current && retryCountRef.current === 0) streakStartRef.current = Date.now();
+      if (retryCountRef.current === 0) streakStartRef.current = Date.now();
       scheduleRetry(item, at);
     };
     a.addEventListener("timeupdate", onTime);
@@ -311,7 +449,7 @@ export default function PlayerProvider({ children }: { children: React.ReactNode
       a.removeEventListener("error", onError);
       window.removeEventListener("online", resumeLater);
       document.removeEventListener("visibilitychange", onVisResume);
-      window.clearInterval(resumeTimer);
+      window.clearInterval(watchdog);
     };
   }, []);
 
@@ -349,20 +487,33 @@ export default function PlayerProvider({ children }: { children: React.ReactNode
     else setExpanded(false);
   }, []);
 
+  // Wiederherstellung abbrechen (jemand hat Pause gedrückt, Schlaf-Timer, andere Folge)
+  const stopRecovery = useCallback(() => {
+    pendingResumeRef.current = null;
+    if (recoveringRef.current) {
+      recoveringRef.current = false;
+      setPlaying(false);
+    }
+    stopKeepAlive();
+    setAppHold(false);
+  }, []);
+
   const pauseAll = useCallback(() => {
     wantPlayRef.current = false;
-    pendingResumeRef.current = null;
+    stopRecovery();
     audioRef.current?.pause();
     if (engineRef.current === "spotify") spotifyRef.current.sdk()?.pause();
-  }, []);
+  }, [stopRecovery]);
 
   const play = useCallback(
     async (item: MediaItem, moreItems: MediaItem[] = []) => {
       setError(null);
       retryCountRef.current = 0;
+      streakStartRef.current = 0;
+      stopRecovery();
       recoveringRef.current = false;
-      pendingResumeRef.current = null;
       goodPosRef.current = 0;
+      lastDurRef.current = 0;
       wantPlayRef.current = item.kind === "episode";
       currentRef.current = item;
       setCurrent(item);
@@ -378,8 +529,9 @@ export default function PlayerProvider({ children }: { children: React.ReactNode
           engineRef.current = "audio";
           const a = audioRef.current!;
           a.volume = 1;
-          const { src } = await playableSrc(item.audioUrl);
+          const { src, from } = await playableSrc(item.audioUrl);
           a.src = src;
+          log("info", `Folge startet (${from})`);
           const saved = getProgress(item.id);
           const source = item.podcastId ? podcastById(item.podcastId) : undefined;
           setStoryAt(null);
@@ -434,6 +586,13 @@ export default function PlayerProvider({ children }: { children: React.ReactNode
           );
           await a.play();
           saveProgress(item, saved && !saved.finished ? saved.pos : 0, item.durationSec || 0);
+          // Ganze Folge im Hintergrund vorladen und dann aus dem Gerät spielen: übersteht Netz-Abbrüche
+          if (from === "Internet") {
+            const url = item.audioUrl;
+            prefetchEpisode(url, (m) => log("info", m)).then((ok) => {
+              if (ok) swapRef.current(item);
+            });
+          }
         } else if (item.kind === "track" && item.uri) {
           setStoryAt(null);
           setRelaxAt(null);
@@ -450,7 +609,7 @@ export default function PlayerProvider({ children }: { children: React.ReactNode
         log("error", `Abspielen: ${msg}`);
       }
     },
-    [open],
+    [open, stopRecovery],
   );
 
   const skipTrack = useCallback(
@@ -469,21 +628,36 @@ export default function PlayerProvider({ children }: { children: React.ReactNode
     [play],
   );
 
+  // Podcast: Pause bzw. Weiter – eindeutig, damit Sperrbildschirm-Tasten nie das Gegenteil bewirken
+  const pauseEpisode = useCallback(() => {
+    const a = audioRef.current!;
+    wantPlayRef.current = false;
+    stopRecovery();
+    setPlaying(false);
+    a.pause();
+  }, [stopRecovery]);
+
+  const resumeEpisode = useCallback(() => {
+    const a = audioRef.current!;
+    const cur = currentRef.current;
+    if (!cur) return;
+    if (a.error || !a.src || pendingResumeRef.current) {
+      // Nach einem Fehler: Folge an der letzten Stelle neu starten
+      play(cur, moreRef.current);
+      return;
+    }
+    wantPlayRef.current = true;
+    a.play().catch((e) => {
+      log("error", `Weiterspielen: ${(e as Error).message}`);
+      play(cur, moreRef.current);
+    });
+  }, [play]);
+
   const toggle = useCallback(() => {
     if (engineRef.current === "audio") {
       const a = audioRef.current!;
-      const cur = currentRef.current;
-      if (a.error && cur) {
-        // Nach einem Fehler: Folge an der letzten Stelle neu starten
-        play(cur, moreRef.current);
-      } else if (a.paused) {
-        wantPlayRef.current = true;
-        a.play().catch((e) => log("error", `Weiterspielen: ${(e as Error).message}`));
-      } else {
-        wantPlayRef.current = false;
-        pendingResumeRef.current = null;
-        a.pause();
-      }
+      if (!a.paused || recoveringRef.current) pauseEpisode();
+      else resumeEpisode();
     } else if (engineRef.current === "spotify") {
       const p = spotifyRef.current.sdk();
       if (!p) return;
@@ -496,7 +670,7 @@ export default function PlayerProvider({ children }: { children: React.ReactNode
           else if (cur) play(cur, moreRef.current);
         });
     }
-  }, [play]);
+  }, [play, pauseEpisode, resumeEpisode]);
 
   const seekTo = useCallback(
     (sec: number) => {
@@ -559,11 +733,18 @@ export default function PlayerProvider({ children }: { children: React.ReactNode
       artist: current.subtitle || "Leocast",
       artwork: current.image ? [{ src: current.image, sizes: "512x512" }] : [],
     });
-    navigator.mediaSession.setActionHandler("play", () => toggle());
-    navigator.mediaSession.setActionHandler("pause", () => toggle());
+    // Eindeutige Befehle: „Pause“ hält immer an, „Abspielen“ spielt immer (auch nach einem Abbruch)
+    navigator.mediaSession.setActionHandler("play", () => {
+      if (engineRef.current === "audio") resumeEpisode();
+      else toggle();
+    });
+    navigator.mediaSession.setActionHandler("pause", () => {
+      if (engineRef.current === "audio") pauseEpisode();
+      else toggle();
+    });
     navigator.mediaSession.setActionHandler("seekbackward", () => seekBy(-10));
     navigator.mediaSession.setActionHandler("seekforward", () => seekBy(30));
-  }, [current, toggle, seekBy]);
+  }, [current, toggle, seekBy, pauseEpisode, resumeEpisode]);
 
   const retry = useCallback(() => {
     const cur = currentRef.current;

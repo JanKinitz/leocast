@@ -34,7 +34,9 @@ const READY_TIMEOUT = 12000;
 // Nach so langer Zeit im Hintergrund prüfen, ob Spotify das Gerät noch kennt
 const STALE_AFTER = 60 * 1000;
 
-export function useSpotifyPlayer(enabled: boolean, onState: (s: SdkState) => void) {
+export function useSpotifyPlayer(enabled: boolean, onState: (s: SdkState) => void, mayCheck: () => boolean = () => true) {
+  const mayCheckRef = useRef(mayCheck);
+  mayCheckRef.current = mayCheck;
   const playerRef = useRef<any>(null);
   const [deviceId, setDeviceIdState] = useState<string | null>(null);
   const deviceIdRef = useRef<string | null>(null);
@@ -157,6 +159,8 @@ export function useSpotifyPlayer(enabled: boolean, onState: (s: SdkState) => voi
         return;
       }
       if (!hiddenAt || Date.now() - hiddenAt < STALE_AFTER || !playerRef.current || !navigator.onLine) return;
+      // Gerade läuft ein Podcast: nicht prüfen; vor dem nächsten Lied klappt es über den zweiten Versuch
+      if (!mayCheckRef.current()) return;
       hiddenAt = 0;
       const id = deviceIdRef.current;
       try {

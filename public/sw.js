@@ -1,7 +1,8 @@
 // Leocast Service Worker
 // - App-Seiten: zuerst Netz, ohne Netz aus dem Speicher (App startet im Flugzeugmodus)
 // - Statische Dateien: zuerst Speicher
-// - Gespeicherte Podcast-Folgen: aus dem Audio-Speicher, mit Unterstützung für Spulen (Range)
+// - Gespeicherte Podcast-Folgen ohne CORS: über /offline-audio aus dem Audio-Speicher, mit Spulen (Range)
+// - Gestreamte Folgen und alle fremden Adressen: nicht angefasst
 // - /api/feed: zuerst Netz, sonst letzte Antwort
 
 // Version kommt aus der Adresse (/sw.js?v=<Build>) – jede neue Version installiert sich selbst
@@ -58,14 +59,18 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
   const url = new URL(request.url);
 
-  // Fremde Adressen (Spotify, Podcast-Server) nur anfassen, wenn es um Audio geht
-  if (url.origin !== self.location.origin) {
-    if (request.destination !== "audio" && request.destination !== "video") return;
+  // Fremde Adressen (Spotify, Podcast-Server) nie anfassen: Gestreamte Folgen laufen direkt vom Server zum Player,
+  // damit ein Neustart oder Update des Service Workers die Wiedergabe nicht abreißen lässt.
+  if (url.origin !== self.location.origin) return;
+
+  // Ohne CORS gespeicherte Folgen (die App kann sie nicht selbst lesen): aus dem Audio-Speicher ausliefern
+  if (url.pathname === "/offline-audio") {
+    const target = url.searchParams.get("u") || "";
     event.respondWith(
       (async () => {
-        const audio = await (await caches.open(AUDIO_CACHE)).match(request.url);
+        const audio = await (await caches.open(AUDIO_CACHE)).match(target);
         if (audio) return rangeResponse(request, audio);
-        return fetch(request);
+        return Response.redirect(target, 302);
       })(),
     );
     return;

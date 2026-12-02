@@ -8,8 +8,16 @@ export function setAppPlaying(value: boolean) {
   listeners.forEach((l) => l());
 }
 
+// Folge hängt gerade oder wartet auf das Internet: dann auch nicht neu laden (sonst wäre die Stelle weg)
+let hold = false;
+export function setAppHold(value: boolean) {
+  if (hold === value) return;
+  hold = value;
+  listeners.forEach((l) => l());
+}
+
 export function isAppPlaying() {
-  return playing;
+  return playing || hold;
 }
 
 export function onAppPlayingChange(fn: () => void) {
