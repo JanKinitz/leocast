@@ -9,7 +9,7 @@ import { useFeed, useOnline } from "@/components/hooks";
 import { IconBack, IconCloudDown, IconHeart } from "@/components/Icons";
 import { podcastById } from "@/lib/library";
 import { episodeItem } from "@/lib/podcasts";
-import { getDownloads, getProgress, isLiked, toggleLike, useStoreVersion } from "@/lib/store";
+import { getDownloads, isLiked, toggleLike, useStoreVersion } from "@/lib/store";
 import OfflinePicker from "@/components/OfflinePicker";
 import { withFigures } from "@/components/Figures";
 import { prefetchMarkers } from "@/lib/markers";
@@ -42,9 +42,7 @@ export default function Sendung() {
 
   const downloads = getDownloads();
   const all = (feed?.episodes || []).map((e) => episodeItem(e, source)).filter((it) => online || !!downloads[it.id]);
-  // Neue Folgen zuerst, schon gehörte dahinter (mit Haken) – alles in einer Reihe, damit es auf einen Bildschirm passt
-  const fresh = all.filter((it) => !getProgress(it.id)?.finished);
-  const heard = all.filter((it) => getProgress(it.id)?.finished);
+  // Alle Folgen streng nach Datum (neueste zuerst); schon gehörte bleiben an ihrem Platz und tragen nur den Haken
   const liked = isLiked(`pod:${source.id}`);
   const savedCount = all.filter((it) => downloads[it.id]).length;
   const logo = feed?.image || source.image;
@@ -84,7 +82,7 @@ export default function Sendung() {
       {all.length > 0 && (
         <Rail title={online ? "Folgen" : "Ohne Internet hörbar"}>
           {withFigures(
-            [...fresh, ...heard].map((it) => <PlayTile key={it.id} item={it} more={all} wide />),
+            all.map((it) => <PlayTile key={it.id} item={it} more={all} wide />),
             1,
           )}
         </Rail>
