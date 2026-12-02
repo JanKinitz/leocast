@@ -18,7 +18,8 @@ if (scenario === "C") {
     // Nur kleine Häppchen ausliefern, damit der Player immer wieder nachladen muss
     const m = /bytes=(\d+)-/.exec(req.headers()["range"] || "");
     const start = m ? Number(m[1]) : 0;
-    const end = start + 400000 - 1;
+    const end = start + 40000 - 1;
+    await new Promise((r) => setTimeout(r, 2000));
     try {
       const res = await route.fetch({ headers: { ...req.headers(), range: `bytes=${start}-${end}` } });
       const body = await res.body();
@@ -76,7 +77,7 @@ if (scenario === "B") {
   // In noch nicht geladenen Bereich springen, damit der Player wirklich Daten braucht
   for (let i = 0; i < 25; i++) await page.locator('[aria-label="30 Sekunden vor"]').first().click().catch(() => {});
 }
-for (let i = 0; i < (scenario === "C" ? 12 : 10); i++) {
+for (let i = 0; i < (scenario === "C" ? 22 : 10); i++) {
   await page.waitForTimeout(6000);
   console.log(ts(), "Position", await pos());
   await dump();
@@ -84,7 +85,7 @@ for (let i = 0; i < (scenario === "C" ? 12 : 10); i++) {
 console.log(ts(), "=== Netz AN");
 if (scenario === "C") blockMedia = false;
 else await context.setOffline(false);
-for (let i = 0; i < 12; i++) {
+for (let i = 0; i < 18; i++) {
   await page.waitForTimeout(5000);
   console.log(ts(), "Position", await pos());
   await dump();
