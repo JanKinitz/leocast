@@ -64,7 +64,7 @@ export function isTabletLayout() {
 
 // Nach einem Abbruch: so lange still neu versuchen (Wartezeiten zwischen den Versuchen wachsen) …
 const RETRY_BUDGET_MS = 5 * 60 * 1000;
-const RETRY_DELAYS = [500, 2000, 5000, 10000, 20000, 30000];
+const RETRY_DELAYS = [500, 2000, 5000, 10000, 15000, 20000];
 // … und danach noch so lange von selbst weitermachen, sobald das Internet zurück ist
 const RESUME_LATER_MS = 20 * 60 * 1000;
 
@@ -449,7 +449,8 @@ export default function PlayerProvider({ children }: { children: React.ReactNode
       if (engineRef.current !== "audio" || recoveringRef.current) return;
       const item = currentRef.current;
       const err = a.error;
-      const at = goodPosRef.current;
+      // Stelle merken; nach einem Sprung (Spulen) ist das die neue Stelle, auch wenn dort noch nichts lief
+      const at = a.currentTime > 0 ? a.currentTime : goodPosRef.current;
       log("error", `Folge-Fehler ${err?.code ?? "?"}${err?.message ? ` (${err.message})` : ""} bei ${Math.round(at)} s`);
       if (!item?.audioUrl) {
         setError("Diese Folge lässt sich gerade nicht abspielen.");
