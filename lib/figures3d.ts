@@ -28,7 +28,10 @@ export type FigureScene = { tap: () => void; start: () => void; stop: () => void
 export async function createFigureScene(canvas: HTMLCanvasElement, id: string, anim: Anim): Promise<FigureScene> {
   const THREE = await import("three");
   const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: "low-power" });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2.5));
+  // echte weiche Schatten: Mütze auf Gesicht, Arm auf Bauch, Figur auf Boden
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.setSize(canvas.clientWidth || 130, canvas.clientHeight || 130, false);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.15;
@@ -56,7 +59,17 @@ export async function createFigureScene(canvas: HTMLCanvasElement, id: string, a
 
   scene.add(new THREE.HemisphereLight(0xffffff, 0x3a3f6b, envTex ? 0.9 : 1.7));
   const key = new THREE.DirectionalLight(0xfff4e6, 2.5);
-  key.position.set(2.5, 3.5, 4);
+  key.position.set(1.8, 5, 3.2);
+  key.castShadow = true;
+  key.shadow.mapSize.set(512, 512);
+  key.shadow.radius = 4;
+  key.shadow.bias = -0.0004;
+  key.shadow.normalBias = 0.025;
+  const sc = key.shadow.camera;
+  sc.left = sc.bottom = -2;
+  sc.right = sc.top = 2;
+  sc.near = 1;
+  sc.far = 12;
   scene.add(key);
   const rim = new THREE.DirectionalLight(0xffd9a8, 1.4);
   rim.position.set(-3, 2, -3);
@@ -72,6 +85,11 @@ export async function createFigureScene(canvas: HTMLCanvasElement, id: string, a
   shadow.rotation.x = -Math.PI / 2;
   shadow.position.y = -1.12;
   scene.add(shadow);
+  const ground = new THREE.Mesh(new THREE.CircleGeometry(1.15, 48), new THREE.ShadowMaterial({ opacity: 0.2 }));
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.y = -1.13;
+  ground.receiveShadow = true;
+  scene.add(ground);
 
   const built = BUILDERS[id]?.(THREE) || BUILDERS.wuschel(THREE);
   // Federung: staucht und streckt die ganze Figur vom Boden aus (Atmen, Antippen)
@@ -85,6 +103,42 @@ export async function createFigureScene(canvas: HTMLCanvasElement, id: string, a
   const holder = new THREE.Group(); // für Tap-Bewegungen
   holder.add(spring);
   scene.add(holder);
+
+  built.root.traverse((o) => {
+    const m = o as T.Mesh;
+    if (!m.isMesh) return;
+    const mat = m.material as T.Material;
+    const glow = !!(mat as T.MeshStandardMaterial).emissiveIntensity && (mat as T.MeshStandardMaterial).emissiveIntensity >= 0.5;
+    m.castShadow = !mat.transparent && !glow;
+    m.receiveShadow = !glow;
+  });
+
+  // Weiche Verschattung in Ecken und Fugen (Ambient Occlusion) – das Bild ist klein, darum günstig
+  const size = new THREE.Vector2();
+  renderer.getDrawingBufferSize(size);
+  let composer: { render: () => void; dispose: () => void } | null = null;
+  try {
+    const [{ EffectComposer }, { RenderPass }, { GTAOPass }, { OutputPass }] = await Promise.all([
+      import("three/examples/jsm/postprocessing/EffectComposer.js"),
+      import("three/examples/jsm/postprocessing/RenderPass.js"),
+      import("three/examples/jsm/postprocessing/GTAOPass.js"),
+      import("three/examples/jsm/postprocessing/OutputPass.js"),
+    ]);
+    const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 4 });
+    const c = new EffectComposer(renderer, rt);
+    c.setPixelRatio(1);
+    c.setSize(size.x, size.y);
+    c.addPass(new RenderPass(scene, camera));
+    const ao = new GTAOPass(scene, camera, size.x, size.y);
+    ao.updateGtaoMaterial({ radius: 0.35, distanceExponent: 1.4, thickness: 1, scale: 1, samples: 16, distanceFallOff: 1 });
+    ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 });
+    ao.blendIntensity = 0.85;
+    c.addPass(ao);
+    c.addPass(new OutputPass());
+    composer = { render: () => c.render(), dispose: () => (ao.dispose(), rt.dispose(), c.dispose()) };
+  } catch {
+    composer = null;
+  }
 
   // Augen zum Blinzeln einsammeln
   const eyes: { m: T.Object3D; sy: number }[] = [];
@@ -107,6 +161,7 @@ export async function createFigureScene(canvas: HTMLCanvasElement, id: string, a
   scene.add(burst);
 
   let raf = 0;
+  let skip = false;
   let running = false;
   let tapAt = -10;
   const clock = new THREE.Clock();
@@ -210,7 +265,12 @@ export async function createFigureScene(canvas: HTMLCanvasElement, id: string, a
         ((p as T.Mesh).material as T.MeshBasicMaterial).opacity = 1 - bk * bk;
       });
     }
-    renderer.render(scene, camera);
+    // Im Ruhezustand reichen 30 Bilder pro Sekunde (schont den Akku), beim Antippen volle 60
+    skip = !skip;
+    if (since < 0 || since > dur + 0.3 ? !skip : true) {
+      if (composer) composer.render();
+      else renderer.render(scene, camera);
+    }
     if (running) raf = requestAnimationFrame(frame);
   }
 
@@ -242,6 +302,7 @@ export async function createFigureScene(canvas: HTMLCanvasElement, id: string, a
       });
       shadowTex.dispose();
       envTex?.dispose();
+      composer?.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
     },
@@ -314,33 +375,64 @@ function kit(THREE: Three) {
     return { pos: new THREE.Vector3(c[0] + v.x * R, c[1] + v.y * R, c[2] + v.z * R), dir: v };
   };
   /** Gesicht auf eine Kugel setzen: Augen, Mund, Bäckchen */
+  /** Kulleraugen: Augapfel, farbige Iris, Pupille, zwei Glanzpunkte; schauen leicht nach vorn */
+  const eye = (pos: T.Vector3, dir: T.Vector3, r: number, iris = 0x6b4423) => {
+    const e = new THREE.Group();
+    e.position.copy(pos);
+    const look = dir.clone().add(new THREE.Vector3(0, 0, 1.3)).normalize();
+    e.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), look);
+    e.add(ball(0xffffff, r, 0, 0, 0, 1, 1.1, 0.55, { roughness: 0.15, clearcoat: 1, clearcoatRoughness: 0.05 }));
+    e.add(ball(iris, r * 0.64, 0, -r * 0.04, r * 0.42, 1, 1.06, 0.3, { roughness: 0.3 }));
+    e.add(ball(0x0b0c18, r * 0.38, 0, -r * 0.04, r * 0.535, 1, 1.08, 0.25, { roughness: 0.1, clearcoat: 1, clearcoatRoughness: 0.02 }));
+    const glint = { emissive: 0xffffff, emissiveIntensity: 1 };
+    e.add(ball(0xffffff, r * 0.17, r * 0.2, r * 0.24, r * 0.6, 1, 1, 0.5, glint));
+    e.add(ball(0xffffff, r * 0.08, -r * 0.2, -r * 0.24, r * 0.6, 1, 1, 0.5, glint));
+    e.userData.blink = true;
+    return e;
+  };
+  /** offener, lachender Mund mit Zunge */
+  const smileMouth = (pos: T.Vector3, dir: T.Vector3, w: number, R = 99) => {
+    const m = new THREE.Group();
+    const sh = new THREE.Shape();
+    sh.moveTo(-w, 0.1 * w);
+    sh.quadraticCurveTo(0, -0.12 * w, w, 0.1 * w);
+    sh.bezierCurveTo(w * 0.95, -w * 0.95, -w * 0.95, -w * 0.95, -w, 0.1 * w);
+    const d = Math.max(0.03, w * 0.3);
+    const geo = new THREE.ExtrudeGeometry(sh, { depth: d, bevelEnabled: true, bevelSize: w * 0.06, bevelThickness: w * 0.06, bevelSegments: 3, curveSegments: 16 });
+    geo.translate(0, 0, -d);
+    // an die Rundung des Kopfes anschmiegen
+    const bend = (x: number, y: number) => Math.sqrt(Math.max(0, R * R - x * x - y * y)) - R;
+    const pa = geo.attributes.position;
+    for (let i = 0; i < pa.count; i++) pa.setZ(i, pa.getZ(i) + bend(pa.getX(i), pa.getY(i) + 0.3 * w));
+    geo.computeVertexNormals();
+    m.add(new THREE.Mesh(geo, mat(0x4a1530, { roughness: 0.35 })));
+    const tongue = ball(0xff7a9c, w * 0.45, 0, -w * 0.5, w * 0.03 + bend(0, -0.2 * w), 1, 0.45, 0.3, { roughness: 0.4 });
+    m.add(tongue);
+    m.position.copy(pos);
+    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
+    return m;
+  };
+  /** Gesicht auf eine Kugel setzen: Augen, Mund, Bäckchen */
   const face = (
     g: T.Group,
     c: [number, number, number],
     R: number,
-    o: { eyeY?: number; eyeDX?: number; eyeR?: number; mouthY?: number; mouthW?: number; cheeks?: boolean; mouth?: boolean } = {},
+    o: { eyeY?: number; eyeDX?: number; eyeR?: number; mouthY?: number; mouthW?: number; cheeks?: boolean; mouth?: boolean; iris?: number } = {},
   ) => {
-    const { eyeY = 0.18, eyeDX = 0.3, eyeR = 0.17, mouthY = -0.22, mouthW = 0.2, cheeks = true, mouth = true } = o;
+    const { eyeY = 0.18, eyeDX = 0.3, eyeR = 0.17, mouthY = -0.22, mouthW = 0.2, cheeks = true, mouth = true, iris } = o;
     for (const side of [-1, 1]) {
-      const p = onSphere(c, R * 0.97, side * eyeDX, eyeY);
-      const white = ball(0xffffff, eyeR, p.pos.x, p.pos.y, p.pos.z, 1, 1.1, 0.6, { roughness: 0.2 });
-      const pupil = ball(0x15172a, eyeR * 0.55, p.pos.x + p.dir.x * eyeR * 0.45, p.pos.y + p.dir.y * eyeR * 0.45 - eyeR * 0.05, p.pos.z + eyeR * 0.42, 1, 1.1, 0.6, { roughness: 0.15 });
-      const shine = ball(0xffffff, eyeR * 0.18, pupil.position.x + eyeR * 0.2, pupil.position.y + eyeR * 0.25, pupil.position.z + eyeR * 0.15, 1, 1, 1, { emissive: 0xffffff, emissiveIntensity: 0.6 });
-      white.userData.blink = pupil.userData.blink = shine.userData.blink = true;
-      g.add(white, pupil, shine);
+      const p = onSphere(c, R * 0.93, side * eyeDX, eyeY);
+      g.add(eye(p.pos, p.dir, eyeR * 1.05, iris));
       if (cheeks) {
         const q = onSphere(c, R * 0.98, side * (eyeDX + 0.22), eyeY - 0.32);
-        g.add(ball(0xff8fab, eyeR * 0.6, q.pos.x, q.pos.y, q.pos.z, 1.3, 0.8, 0.4, { transparent: true, opacity: 0.75 }));
+        const ch = ball(0xff8fab, eyeR * 0.62, q.pos.x, q.pos.y, q.pos.z, 1.3, 0.8, 0.35, { transparent: true, opacity: 0.6, roughness: 0.6 });
+        ch.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), q.dir);
+        g.add(ch);
       }
     }
     if (mouth) {
-      const p = onSphere(c, R * 0.99, 0, mouthY);
-      const smile = new THREE.Mesh(new THREE.TorusGeometry(mouthW, mouthW * 0.18, 10, 24, Math.PI), mat(0x2a1a2e));
-      smile.rotation.z = Math.PI;
-      smile.position.copy(p.pos);
-      smile.position.y += mouthW * 0.35;
-      smile.rotation.x = -Math.asin(Math.max(-1, Math.min(1, p.dir.y)));
-      g.add(smile);
+      const p = onSphere(c, R * 1.005, 0, mouthY);
+      g.add(smileMouth(p.pos, p.dir, mouthW * 0.95, R));
     }
   };
   /** Teile als Auge markieren (blinzeln mit) */
@@ -348,7 +440,7 @@ function kit(THREE: Three) {
     ms.forEach((m) => (m.userData.blink = true));
     return ms;
   };
-  return { ball, cone, cyl, box, capsule, face, mat, onSphere, blink };
+  return { ball, cone, cyl, box, capsule, face, mat, onSphere, blink, eye, smileMouth };
 }
 
 function roundedBox(THREE: Three, w: number, h: number, d: number, r: number) {
@@ -578,13 +670,10 @@ const BUILDERS: Record<string, (THREE: Three) => Built> = {
     const star = new THREE.Mesh(starGeometry(THREE, 0.95, 0.45, 0.3), starMat);
     g.add(star);
     for (const side of [-1, 1]) {
-      g.add(...k.blink(k.ball(0xffffff, 0.1, side * 0.17, 0.08, 0.27, 1, 1.15, 0.5, { roughness: 0.2 }), k.ball(0x15172a, 0.06, side * 0.17 + 0.01, 0.07, 0.31, 1, 1.15, 0.5, { roughness: 0.15 })));
+      g.add(k.eye(new THREE.Vector3(side * 0.17, 0.08, 0.22), new THREE.Vector3(0, 0, 1), 0.11));
       g.add(k.ball(0xff8fab, 0.06, side * 0.3, -0.1, 0.25, 1.3, 0.8, 0.4));
     }
-    const smile = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.022, 8, 20, Math.PI), k.mat(0x2a1a2e));
-    smile.rotation.z = Math.PI;
-    smile.position.set(0, -0.1, 0.28);
-    g.add(smile);
+    g.add(k.smileMouth(new THREE.Vector3(0, -0.07, 0.27), new THREE.Vector3(0, 0, 1), 0.1));
     const sparks = new THREE.Group();
     for (let i = 0; i < 6; i++) {
       const sp = new THREE.Mesh(starGeometry(THREE, 0.14, 0.06, 0.05), k.mat(0xfff3b0, { emissive: 0xffe066, emissiveIntensity: 1 }));
@@ -1069,13 +1158,7 @@ const BUILDERS: Record<string, (THREE: Three) => Built> = {
     for (const side of [-1, 1]) {
       const c: [number, number, number] = [side * 0.36, 0.08, 0.1];
       g.add(k.ball(0x4ade80, 0.25, ...c, 1, 1, 1, { roughness: 0.3 }));
-      g.add(
-        ...k.blink(
-          k.ball(0xffffff, 0.17, c[0], c[1] + 0.03, c[2] + 0.13, 1, 1, 0.7, { roughness: 0.2 }),
-          k.ball(0x15172a, 0.09, c[0] + side * 0.01, c[1] + 0.03, c[2] + 0.26, 1, 1.1, 0.6, { roughness: 0.15 }),
-          k.ball(0xffffff, 0.03, c[0] + 0.03, c[1] + 0.07, c[2] + 0.3, 1, 1, 1, { emissive: 0xffffff, emissiveIntensity: 0.6 }),
-        ),
-      );
+      g.add(k.eye(new THREE.Vector3(c[0], c[1] + 0.03, c[2] + 0.12), new THREE.Vector3(side * 0.35, 0.25, 1).normalize(), 0.17, 0x4d7c0f));
       g.add(k.ball(0xff8fab, 0.09, side * 0.45, -0.38, 0.55, 1.3, 0.8, 0.4, { transparent: true, opacity: 0.7 }));
     }
     const legs = new THREE.Group();
@@ -1129,13 +1212,7 @@ const BUILDERS: Record<string, (THREE: Three) => Built> = {
     head.add(k.ball(0xb45309, 0.5, 0, 0.05, 0, 1.05, 0.85, 0.9, { roughness: 0.8 }));
     for (const side of [-1, 1]) {
       head.add(k.ball(0xfef3c7, 0.24, side * 0.25, 0.05, 0.38, 1, 1, 0.45));
-      head.add(
-        ...k.blink(
-          k.ball(0xf59f00, 0.15, side * 0.25, 0.05, 0.46, 1, 1, 0.4, { roughness: 0.2 }),
-          k.ball(0x15172a, 0.09, side * 0.25, 0.05, 0.52, 1, 1, 0.5, { roughness: 0.15 }),
-          k.ball(0xffffff, 0.035, side * 0.25 + 0.03, 0.09, 0.56, 1, 1, 1, { emissive: 0xffffff, emissiveIntensity: 0.6 }),
-        ),
-      );
+      head.add(k.eye(new THREE.Vector3(side * 0.25, 0.05, 0.4), new THREE.Vector3(side * 0.15, 0, 1).normalize(), 0.19, 0xf59f00));
       const tuft = k.cone(0x92400e, 0.12, 0.3, side * 0.36, 0.48, 0);
       tuft.rotation.z = -side * 0.4;
       head.add(tuft);
