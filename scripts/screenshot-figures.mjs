@@ -3,7 +3,7 @@ import { chromium } from "playwright";
 
 const base = process.env.BASE || "http://127.0.0.1:3000";
 const browser = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
-const page = await browser.newPage({ viewport: { width: 900, height: 900 } });
+const page = await browser.newPage({ viewport: { width: 900, height: 900 }, deviceScaleFactor: 2 });
 page.on("console", (m) => !m.text().includes("503") && console.log("console:", m.text()));
 page.on("pageerror", (e) => console.log("pageerror:", e.message));
 for (const teil of [1, 2]) {
