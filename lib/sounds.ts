@@ -377,7 +377,7 @@ export function playSound(name: SoundName, track?: AudioBuffer) {
       if (track) {
         const src = ac.createBufferSource();
         src.buffer = track;
-        bus.gain.value = 0.6; // nur wenig lauter als die erzeugten Geräusche
+        bus.gain.value = 0.28; // bewusst leise: Kinderzimmer am Abend
         src.connect(bus);
         // Startet Android den Ton verspätet, springt er zur Stelle, an der der Film gerade ist
         const late = (performance.now() - tapped) / 1000;
