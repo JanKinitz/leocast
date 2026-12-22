@@ -15,10 +15,14 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       figuren: ${{ steps.l.outputs.figuren }}
+      modi: ${{ steps.l.outputs.modi }}
     steps:
       - uses: actions/checkout@v4
       - id: l
-        run: echo "figuren=$(tr -s ' \n' '\n' < blender/auftrag.txt | grep . | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
+        # auftrag.txt: Figuren, durch Leerzeichen getrennt; das Wort „nur-tap“ rendert nur die Antipp-Filme
+        run: |
+          echo "figuren=$(tr -s ' \n' '\n' < blender/auftrag.txt | grep . | grep -v '^nur-tap$' | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
+          if grep -q nur-tap blender/auftrag.txt; then echo "modi=tap"; else echo "modi=idle tap"; fi >> "$GITHUB_OUTPUT"
   rendern:
     needs: liste
     runs-on: ubuntu-latest
@@ -38,6 +42,7 @@ jobs:
           pip install -q bpy==5.3.1 scipy opencv-python-headless
       - run: ./blender/film.sh ${{ matrix.figur }}
         env:
+          MODI: ${{ needs.liste.outputs.modi }}
           OUT_DIR: ${{ runner.temp }}/bilder
           ZIEL_DIR: ${{ runner.temp }}/filme
       - uses: actions/upload-artifact@v4

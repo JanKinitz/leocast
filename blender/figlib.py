@@ -48,12 +48,34 @@ def turn(P, pivot, axis, a, w=1.0):
 
 
 # ------------------------------------------------------------ Bewegungskurven
+def beruhigen(tap):
+    """Fürs Bettgehen (22.12.2026): kein Lachen mehr. In der letzten Freude-Phase („joy“) bleibt der Mund ein ruhiges,
+    leicht offenes Lächeln, sonst öffnet er sich kleiner; das Wiegen am Ende fällt sanfter aus."""
+    tap = dict(tap)
+    if "open" not in tap or "joy" not in tap:
+        return tap
+    joy = tap["joy"]
+    ende = max(i for i, (_, v) in enumerate(joy) if v >= 1)
+    an = ende
+    while an > 0 and joy[an - 1][1] >= 1:
+        an -= 1
+    a, b, T = joy[an][0] - 0.12, joy[ende][0], tap["open"][-1][0]
+    vorher = [(t, 0.6 * v if v > 0.3 else v) for t, v in tap["open"] if t < a - 0.14]
+    tap["open"] = vorher + [(a, 0.16), (a + 0.25, 0.20), (b - 0.05, 0.18), (b + 0.18, 0.0), (T, 0)]
+    if "wide" in tap:
+        tap["wide"] = [(t, 0.75 * v) for t, v in tap["wide"]]
+    if "lean" in tap:
+        tap["lean"] = [(t, 0.8 * v if t > a - 0.3 else v) for t, v in tap["lean"]]
+    return tap
+
+
 class Curves:
     """Kurven je Name. Ruhe: Summe von Sinus-Schwingungen (nahtlose Schleife). Tippen: weiche Kurve durch Stützpunkte."""
 
     def __init__(self, idle, tap, T_idle, T_tap):
         self.idle, self.T_idle, self.T_tap = idle, T_idle, T_tap
         self.tap = {}
+        tap = beruhigen(tap)
         for k, pts in tap.items():
             t, v = zip(*pts)
             self.tap[k] = PchipInterpolator(t, v)
