@@ -5,6 +5,7 @@
 // (Halloween, Nikolaus, Weihnachten, Silvester, Fasching, Ostern …) kommt eine passende Figur.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { FigureScene } from "@/lib/figures3d";
+import { FILM_FIGURES } from "@/lib/figureFilms";
 import { playSound, type SoundName } from "@/lib/sounds";
 
 type Anim = "bounce" | "wobble" | "spin" | "float" | "hop" | "twinkle" | "launch" | "buzz" | "wave" | "roll";
@@ -391,8 +392,23 @@ export function figuresOfTheWeek(date = new Date()): Figure[] {
   return [pick(0), pick(3)];
 }
 
+/** Blender-Film, wenn es ihn für die Figur gibt; klappt er nicht, die three.js-Figur */
+async function createScene(canvas: HTMLCanvasElement, host: HTMLElement | null, figure: Figure): Promise<FigureScene> {
+  if (host && FILM_FIGURES.has(figure.id)) {
+    try {
+      const { createFilmScene } = await import("@/lib/figureFilms");
+      return await createFilmScene(host, figure.id);
+    } catch {
+      /* weiter mit three.js */
+    }
+  }
+  const { createFigureScene } = await import("@/lib/figures3d");
+  return createFigureScene(canvas, figure.id, figure.anim);
+}
+
 export function FigureTile({ figure }: { figure: Figure }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const filmRef = useRef<HTMLSpanElement | null>(null);
   const sceneRef = useRef<FigureScene | null>(null);
   const [ready, setReady] = useState(false);
   const [active, setActive] = useState(0);
@@ -402,28 +418,39 @@ export function FigureTile({ figure }: { figure: Figure }) {
     const canvas = canvasRef.current;
     if (!canvas || typeof IntersectionObserver === "undefined") return;
     let disposed = false;
+    let visible = false;
+    let loading = false;
     const io = new IntersectionObserver(
       async ([entry]) => {
         if (entry.isIntersecting) {
+          visible = true;
           if (!sceneRef.current) {
+            if (loading) return;
+            loading = true;
             try {
-              const { createFigureScene } = await import("@/lib/figures3d");
-              if (disposed) return;
-              sceneRef.current = await createFigureScene(canvas, figure.id, figure.anim);
+              const scene = await createScene(canvas, filmRef.current, figure);
+              if (disposed) return scene.dispose();
+              sceneRef.current = scene;
               setReady(true);
             } catch {
               return; // kein WebGL: gezeichnete Figur bleibt
+            } finally {
+              loading = false;
             }
           }
-          if (document.visibilityState === "visible") sceneRef.current?.start();
+          if (visible && document.visibilityState === "visible") sceneRef.current?.start();
         } else {
+          visible = false;
           sceneRef.current?.stop();
         }
       },
       { threshold: 0.1 },
     );
     io.observe(canvas);
-    const onVis = () => (document.visibilityState === "visible" ? null : sceneRef.current?.stop());
+    const onVis = () => {
+      if (document.visibilityState !== "visible") sceneRef.current?.stop();
+      else if (visible) sceneRef.current?.start();
+    };
     document.addEventListener("visibilitychange", onVis);
     return () => {
       disposed = true;
@@ -447,6 +474,7 @@ export function FigureTile({ figure }: { figure: Figure }) {
     >
       <span className="figure-stage">
         <canvas ref={canvasRef} className="figure-canvas" width={130} height={130} />
+        <span ref={filmRef} className="figure-films" aria-hidden="true" />
         {!ready && (
           <svg viewBox="0 0 120 120" className="figure-art" aria-hidden="true" key={active}>
             {figure.art}

@@ -5,3 +5,5 @@ out/
 .vercel
 *.tsbuildinfo
 npm-debug.log*
+
+__pycache__/

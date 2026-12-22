@@ -109,7 +109,7 @@ self.addEventListener("fetch", (event) => {
       if (cached) return cached;
       try {
         const res = await fetch(request);
-        if (res.ok && (url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/_next/image") || url.pathname.startsWith("/icons/"))) {
+        if (res.ok && (url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/_next/image") || url.pathname.startsWith("/icons/") || url.pathname.startsWith("/figuren3d/"))) {
           (await caches.open(APP_CACHE)).put(request, res.clone());
         }
         return res;
