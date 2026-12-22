@@ -61,7 +61,10 @@ class Track:
         ref = np.percentile(lev, 92)
         y = y / np.maximum(lev / ref, 0.25) ** 0.45
         y = np.tanh(y / np.abs(y).max() * 1.9)
-        y *= 0.89 / np.abs(y).max()
+        # alle Figuren gleich laut: die lautesten 1,2 Sekunden liegen bei -12 dB, Spitzen werden weich begrenzt
+        w = np.sort((y[:, : y.shape[1] // 4800 * 4800].reshape(2, -1, 4800) ** 2).mean((0, 2)))[::-1][:12].mean()
+        y *= 10 ** (-12 / 20) / np.sqrt(w)
+        y = np.where(np.abs(y) > 0.7, np.sign(y) * (0.7 + 0.22 * np.tanh((np.abs(y) - 0.7) / 0.22)), y)
         k = int(0.12 * SR)
         y[:, -k:] *= np.linspace(1, 0, k) ** 2
         os.makedirs("/tmp/toene", exist_ok=True)
@@ -281,7 +284,356 @@ def wuschel():
     tr.save("wuschel")
 
 
+# ---------------------------------------------------------------- weitere Figuren
+def juhu(tr, at, f=600, laute="ui", d=0.5, vol=0.95, size=1.0, pan=0.0):
+    """Jubelruf, der steigt und wieder fällt"""
+    tr.add(voice(d, [(0, f * 0.85), (d * 0.3, f * 1.25), (d * 0.55, f * 1.4), (d, f)], [(0, laute[0]), (d * 0.25, laute[0]), (d * 0.45, laute[1]), (d, laute[1])],
+                 [(0, 0), (0.05, 0.85), (d * 0.5, 1), (d, 0)], breath=0.1, size=size), at, vol, pan)
+
+
+def lachen(tr, a, b, n, f, laut="i", vol=0.8, size=1.0, d=0.13):
+    """n Lachsilben zwischen a und b, im Takt der Mundbewegung"""
+    st = (b - a) / n
+    mel = (1.0, 1.06, 0.98, 1.04, 0.95, 1.0, 0.92, 0.9)
+    giggle(tr, [a + i * st - 0.02 for i in range(n)], lambda i: f * mel[i % 8], laut, vol, d=d, size=size)
+
+
+def huepf(tr, at, f0=220, f1=480, vol=0.45, pan=0.0):
+    tr.add(boing(0.32, f0, f1), at, vol, pan)
+
+
+def surren(d, f0, f1=None, trem=0):
+    """Insekten- oder Motorsummen mit Obertönen"""
+    t = ts(d)
+    f = np.linspace(f0, f1 or f0, len(t)) * (1 + 0.02 * np.sin(2 * np.pi * 5 * t))
+    p = 2 * np.pi * np.cumsum(f) / SR
+    y = sum(np.sin(h * p + h) / h ** 0.9 for h in range(1, 12))
+    if trem:
+        y = y * (0.65 + 0.35 * np.sin(2 * np.pi * trem * t))
+    return filt(y, "bandpass", (180, 2600)) * 0.22
+
+
+def piep(f, d=0.1, f2=None):
+    """weicher Roboter-Piepser"""
+    t = ts(d)
+    fr = np.linspace(f, f2 or f, len(t))
+    p = 2 * np.pi * np.cumsum(fr) / SR
+    y = np.sin(p + 1.4 * np.sin(2 * p)) + 0.25 * np.sin(3 * p)
+    return y * np.clip(t / 0.004, 0, 1) * np.clip((d - t) / 0.02, 0, 1) * 0.42
+
+
+def blubb(f=500, d=0.09):
+    t = ts(d)
+    p = 2 * np.pi * np.cumsum(f * (1 + 1.5 * (t / d) ** 2)) / SR
+    return np.sin(p) * np.sin(np.pi * np.clip(t / d, 0, 1)) ** 0.7 * 0.7
+
+
+def glitzer(tr, a, n, st, lage=84, vol=0.2):
+    for i in range(n):
+        tr.add(bell(NOTE(lage + (0, 4, 7, 12, 9, 16, 19, 14)[i % 8]), 0.7, 0.8), a + st * i, vol, 0.7 * (-1) ** i)
+
+
+def gespenst():
+    tr = Track(3.4)
+    # leises Anschleichen, dann „BUH!“
+    tr.add(voice(0.30, [(0, 300), (0.30, 390)], [(0, "u")], [(0, 0), (0.2, 0.8), (0.30, 0)], breath=0.3, vib=0.03), 0.03, 0.45, env(0.30, [(0, -0.8), (0.3, 0)]))
+    tr.add(thud(210, 0.6, 0.2), 0.36, 0.5)
+    tr.add(voice(0.60, [(0, 430), (0.08, 560), (0.60, 380)], [(0, "u"), (0.6, "u")], [(0, 0), (0.02, 1), (0.35, 0.9), (0.60, 0)], breath=0.22, size=1.05, vib=0.035), 0.37, 1.15)
+    tr.add(whoosh(0.75, 350, 1500), 0.32, 0.45, env(0.75, [(0, -0.7), (0.75, 0.7)]))
+    # verschämte Drehung mit singender Säge
+    tr.add(whistle(0.52, [(0, 700), (0.26, 1050), (0.52, 780)]), 1.04, 0.30, env(0.52, [(0, 0.8), (0.52, -0.8)]))
+    tr.add(whoosh(0.5, 500, 1900), 1.05, 0.35, env(0.5, [(0, 0.8), (0.5, -0.8)]))
+    lachen(tr, 1.62, 2.45, 4, 640, "i", 0.9)
+    tr.add(voice(0.35, [(0, 520), (0.35, 420)], [(0, "u")], [(0, 0), (0.08, 0.7), (0.35, 0)], breath=0.25, vib=0.03), 2.46, 0.35)
+    tr.save("gespenst", wet=0.3)
+
+
+def kuerbis():
+    tr = Track(3.4)
+    for i in range(4):            # wackeln: hohles Klopfen
+        tr.add(marimba(NOTE((55, 57, 55, 59)[i]), 0.2), 0.08 + 0.10 * i, 0.55, 0.4 * (-1) ** i)
+    tr.add(plopp(260, 1200, 0.11), 0.43, 1.0)
+    tr.add(whistle(0.66, [(0, 560), (0.33, 1400), (0.66, 620)]), 0.46, 0.42)
+    juhu(tr, 0.50, 430, "oa", 0.5, 0.7, 1.15)
+    glitzer(tr, 0.52, 9, 0.075, 86, 0.26)
+    tr.add(thud(170, 0.7), 0.98, 0.6)
+    tr.add(marimba(NOTE(52), 0.3), 1.14, 1.0)
+    tr.add(marimba(NOTE(64), 0.2), 1.27, 0.35)
+    lachen(tr, 1.4, 2.4, 5, 470, "e", 0.95, 1.12, 0.14)
+    for i, n in enumerate((67, 71, 74)):
+        tr.add(marimba(NOTE(n), 0.4), 2.5 + 0.07 * i, 0.4, -0.3 + 0.3 * i)
+    tr.save("kuerbis")
+
+
+def nikolaus():
+    tr = Track(3.5)
+    for i, h in enumerate((0.16, 0.56, 0.96)):      # „Ho! Ho! Ho!“
+        x = formants(noise(0.09) * env(0.09, [(0, 0), (0.04, 1), (0.09, 0)]), [(0, "o")], 1.35)
+        tr.add(x, h - 0.05, 0.4)
+        tr.add(voice(0.32, [(0, 190 - 6 * i), (0.06, 215 - 6 * i), (0.32, 160 - 6 * i)], [(0, "o")], [(0, 0), (0.03, 1), (0.16, 0.85), (0.32, 0)], breath=0.12, size=1.42, rough=0.015), h, 1.1)
+        tr.add(thud(150, 0.8, 0.2), h + 0.02, 0.3)
+    huepf(tr, 1.35, 240, 520, 0.4)
+    for i in range(6):            # Päckchen springen heraus
+        tr.add(plopp(420 + 60 * i, 1300 + 120 * i, 0.07), 1.40 + 0.07 * i, 0.5, -0.6 + 0.24 * i)
+    tr.add(thud(150, 0.9), 1.87, 0.75)
+    g = np.random.default_rng(3)
+    for i in range(16):           # Schlittenglöckchen
+        for f in (2350, 2780, 3300):
+            tr.add(bell(f * g.uniform(0.99, 1.01), 0.28, 0.5), 1.42 + 0.092 * i, 0.10 if i % 2 else 0.17, 0.5 * (-1) ** i)
+    for i, n in enumerate((79, 79, 79, 84, 88)):
+        tr.add(bell(NOTE(n), 0.7), 1.95 + (0, .16, .32, .52, .70)[i], 0.30, -0.4 + 0.2 * i)
+    giggle(tr, [1.95, 2.13, 2.31], lambda i: (225, 215, 200)[i], "o", 0.75, d=0.15, size=1.42)
+    tr.save("nikolaus")
+
+
+def rakete():
+    tr = Track(3.7)
+    for i, (at, f) in enumerate(((0.06, 660), (0.24, 660), (0.42, 660), (0.60, 1320))):
+        tr.add(piep(f, 0.09 if i < 3 else 0.16), at, 0.5)
+    d = 1.62                      # Triebwerk: Grollen, das anschwillt und beim Landen verklingt
+    t = ts(d)
+    roll = filt(noise(d), "bandpass", (140, 700)) * 1.4 + filt(noise(d), "bandpass", (700, 3500)) * 0.35
+    roll *= 0.8 + 0.2 * filt(noise(d), "lowpass", 25) / 0.03 * 0.3
+    tr.add(roll * env(d, [(0, 0), (0.5, 0.25), (0.62, 1), (0.95, 0.75), (1.35, 0.4), (d, 0)]), 0.06, 0.85)
+    tr.add(whistle(0.92, [(0, 380), (0.45, 1500), (0.92, 520)]), 0.68, 0.40, env(0.92, [(0, -0.6), (0.45, 0.6), (0.92, 0)]))
+    juhu(tr, 0.74, 560, "ui", 0.62, 0.85, 1.05)
+    tr.add(thud(150, 1.2, 0.32), 1.62, 0.9)
+    tr.add(filt(noise(0.35), "bandpass", (900, 5000)) * env(0.35, [(0, 1), (0.35, 0)]) * 0.5, 1.63, 0.35)
+    lachen(tr, 1.88, 2.65, 4, 600, "i", 0.8)
+    for i, n in enumerate((72, 76, 79, 84)):
+        tr.add(bell(NOTE(n), 0.8), 2.68 + 0.06 * i, 0.32, -0.4 + 0.27 * i)
+    tr.save("rakete")
+
+
+def dino():
+    tr = Track(3.6)
+    for at, p in ((0.32, -0.5), (0.64, 0.5)):       # Stampfer
+        tr.add(thud(120, 1.4, 0.36), at, 1.2, p)
+        tr.add(crunch(0.12), at, 0.25, p)
+    # niedliches Brüllen: rau, aber klein
+    d = 0.68
+    r = voice(d, [(0, 230), (0.15, 380), (0.4, 330), (d, 210)], [(0, "o"), (0.12, "a"), (0.5, "a"), (d, "o")], [(0, 0), (0.07, 1), (0.45, 0.95), (d, 0)], breath=0.35, size=1.25, rough=0.09)
+    tt = ts(d)
+    tr.add(r * (0.72 + 0.28 * np.sin(2 * np.pi * 27 * tt)), 0.76, 1.25)
+    tr.add(filt(noise(d), "bandpass", (400, 1800)) * env(d, [(0, 0), (0.1, 1), (0.5, 0.7), (d, 0)]) * 0.3, 0.76, 0.35)
+    tr.add(voice(0.15, [(0, 620), (0.15, 820)], [(0, "u")], [(0, 0), (0.02, 1), (0.15, 0)]), 1.57, 0.55)       # „Uh?“
+    lachen(tr, 1.90, 2.52, 4, 560, "e", 0.9, 1.08, 0.12)
+    for i, n in enumerate((60, 64, 67)):
+        tr.add(marimba(NOTE(n), 0.4), 2.62 + 0.09 * i, 0.5)
+    tr.save("dino")
+
+
+def tuete(d=0.17, f=420):
+    """Hupe: gequetschter Doppelton"""
+    t = ts(d)
+    fr = f * (1 - 0.10 * np.exp(-t / 0.02)) * (1 - 0.08 * t / d)
+    p = 2 * np.pi * np.cumsum(fr) / SR
+    y = sum(np.sin(h * p) * a for h, a in ((1, .5), (2, .8), (3, 1), (4, .55), (5, .45), (6, .25), (7, .18)))
+    return y * np.clip(t / 0.006, 0, 1) * np.clip((d - t) / 0.03, 0, 1) * 0.24
+
+
+def clown():
+    tr = Track(3.6)
+    tr.add(tuete(0.18, 400), 0.05, 1.2)
+    tr.add(tuete(0.24, 400), 0.38, 1.2)
+    # Zirkusmusik zum Jonglieren, je Wurf ein Ton
+    mel = (79, 78, 79, 78, 79, 75, 77, 75, 74, 72, 71, 72)
+    for i in range(12):
+        at = 0.86 + 0.14 * i
+        tr.add(marimba(NOTE(mel[i]), 0.3), at, 0.5, 0.3 * (-1) ** i)
+        if i % 2 == 0:
+            tr.add(tuete(0.07, NOTE((48, 55, 48, 55, 50, 48)[i // 2]) * 1.0), at, 0.42)
+        tr.add(plopp(500, 900, 0.05), at, 0.22, 0.6 * (-1) ** i)
+    juhu(tr, 0.82, 560, "oa", 0.34, 0.5)
+    giggle(tr, [1.70 + 0.12 * i for i in range(7)], lambda i: (640, 700, 660, 720, 640, 680, 600)[i], "a", 0.75, d=0.10)
+    tr.add(whistle(0.34, [(0, 700), (0.34, 1700)]), 2.56, 0.45)
+    tr.add(tuete(0.15, 520), 2.92, 0.85)
+    tr.save("clown")
+
+
+def hase():
+    tr = Track(3.5)
+    for i, (a, b, p, n) in enumerate(((0.16, 0.50, -0.5, 0), (0.62, 0.96, 0.5, 2), (1.08, 1.50, 0, 5))):
+        huepf(tr, a, 300 * 2 ** (n / 12), 640 * 2 ** (n / 12), 0.7, p)
+        tr.add(voice(0.13, [(0, 760 + 50 * i), (0.13, 980 + 50 * i)], [(0, "i")], [(0, 0), (0.02, 1), (0.13, 0)], breath=0.12), a + 0.05, 0.55, p)
+        tr.add(thud(200, 1.0, 0.18), b, 0.6, p)
+    for i in range(3):            # Ohren flattern nach
+        tr.add(whoosh(0.09, 700, 1900), 1.55 + 0.10 * i, 0.25, 0.4 * (-1) ** i)
+    lachen(tr, 1.78, 2.5, 4, 820, "i", 0.85, 0.95, 0.11)
+    for i in range(3):            # Möhre knuspern
+        tr.add(crunch(0.07), 2.58 + 0.11 * i, 0.45, 0.3)
+    tr.save("hase")
+
+
+def biene():
+    tr = Track(3.4)
+    d = 1.36                      # Flug: Summen wandert links-rechts, Tonhöhe folgt dem Achter
+    t = ts(d)
+    f = 235 * (1 + 0.24 * np.sin(4 * np.pi * t / d) + 0.10 * np.sin(2 * np.pi * t / d))
+    p = 2 * np.pi * np.cumsum(f) / SR
+    y = sum(np.sin(h * p + h) / h ** 0.85 for h in range(1, 13)) * (0.7 + 0.3 * np.sin(2 * np.pi * 34 * t))
+    y = filt(y, "bandpass", (200, 3000)) * 0.24 * env(d, [(0, 0), (0.08, 1), (1.2, 0.9), (d, 0)])
+    tr.add(y, 0.16, 0.95, 0.95 * np.sin(2 * np.pi * t / d))
+    juhu(tr, 0.34, 680, "ui", 0.55, 0.75, 0.95)
+    tr.add(voice(0.20, [(0, 700), (0.1, 900), (0.2, 720)], [(0, "u")], [(0, 0), (0.03, 1), (0.2, 0)]), 1.05, 0.5)
+    tr.add(plopp(500, 900, 0.07), 1.50, 0.5)
+    tr.add(surren(1.35, 220, 205, 30) * env(1.35, [(0, 0), (0.1, 1), (1.0, 0.8), (1.35, 0)]), 1.52, 0.28)
+    lachen(tr, 1.72, 2.45, 4, 760, "i", 0.9, 0.95, 0.12)
+    for i, n in enumerate((81, 85, 88)):
+        tr.add(bell(NOTE(n), 0.7), 2.5 + 0.07 * i, 0.3, -0.4 + 0.4 * i)
+    tr.save("biene")
+
+
+def sonne():
+    tr = Track(3.6)
+    for i in range(12):           # Strahlen wirbeln: aufsteigendes Harfen-Glissando
+        tr.add(bell(NOTE((60, 64, 67, 71, 72, 76, 79, 83, 84, 88, 91, 95)[i]), 0.9, 0.6), 0.24 + 0.055 * i, 0.32, 0.7 * np.sin(i))
+    juhu(tr, 0.30, 540, "oa", 0.5, 0.8, 1.05)
+    tr.add(whistle(0.38, [(0, 1700), (0.38, 600)]), 0.64, 0.35)
+    tr.add(plopp(700, 380, 0.07), 1.01, 0.9)
+    tr.add(bell(NOTE(96), 0.8), 1.06, 0.35, 0.3)
+    # lässiger Schwung: Bass, Schnipser, kleine Melodie
+    for i in range(6):
+        b = 1.18 + 0.23 * i
+        tr.add(marimba(NOTE((48, 55, 51, 55, 53, 55)[i]), 0.35), b, 0.8, -0.2)
+        if i % 2:
+            tr.add(filt(noise(0.03), "bandpass", (1500, 4500)) * np.linspace(1, 0, int(0.03 * SR)) ** 2, b, 0.8, 0.4)
+        tr.add(marimba(NOTE((75, 72, 70, 72, 67, 72)[i])), b + (0.115 if i % 2 else 0), 0.42, 0.3)
+    tr.add(voice(0.42, [(0, 420), (0.12, 520), (0.42, 380)], [(0, "e"), (0.42, "e")], [(0, 0), (0.05, 1), (0.42, 0)]), 1.42, 0.55)    # „Hey“
+    giggle(tr, [2.03, 2.25, 2.48], lambda i: (560, 580, 520)[i], "a", 0.7, d=0.14)
+    tr.add(whistle(0.28, [(0, 700), (0.28, 1700)]), 2.44, 0.25)
+    for i, n in enumerate((79, 84, 88, 91)):
+        tr.add(bell(NOTE(n), 0.8), 2.72 + 0.05 * i, 0.3, -0.4 + 0.27 * i)
+    tr.save("sonne")
+
+
+def eis():
+    tr = Track(3.4)
+    tr.add(plopp(300, 1100, 0.10), 0.29, 1.0)
+    tr.add(whistle(0.70, [(0, 640), (0.34, 1350), (0.70, 700)]), 0.31, 0.40)
+    tr.add(whoosh(0.6, 400, 1600), 0.34, 0.35, env(0.6, [(0, -0.8), (0.6, 0.8)]))
+    juhu(tr, 0.38, 600, "ui", 0.5, 0.8)
+    glitzer(tr, 0.40, 8, 0.07, 88, 0.2)
+    # Kugel landet weich: Schmatz, Kirsche: Ping
+    tr.add(filt(noise(0.12), "bandpass", (300, 1500)) * env(0.12, [(0, 0), (0.02, 1), (0.12, 0)]) * 0.7, 1.0, 0.8)
+    tr.add(blubb(320, 0.12), 1.0, 0.9)
+    tr.add(bell(NOTE(93), 0.8), 1.11, 0.5)
+    lachen(tr, 1.35, 2.35, 5, 680, "i", 0.8)
+    for i in range(5):
+        tr.add(marimba(NOTE((72, 76, 79, 76, 84)[i])), 1.35 + 0.2 * i, 0.38, 0.3 * (-1) ** i)
+    # „Mmmh!“ – lecker
+    tr.add(voice(0.42, [(0, 480), (0.16, 620), (0.42, 420)], [(0, "m")], [(0, 0), (0.08, 1), (0.25, 0.8), (0.42, 0)]), 2.44, 0.7)
+    tr.save("eis")
+
+
+def igel():
+    tr = Track(3.4)
+    for i in range(2):            # schnüffeln
+        tr.add(filt(noise(0.07), "bandpass", (1200, 4200)) * env(0.07, [(0, 0), (0.04, 1), (0.07, 0)]) * 0.6, 0.02 + 0.10 * i, 0.8)
+    huepf(tr, 0.27, 220, 520, 0.55)
+    tr.add(whistle(0.96, [(0, 620), (0.46, 1500), (0.96, 640)]), 0.28, 0.26)            # Apfel fliegt
+    d = 0.80                      # Rollen: Rascheln der Stacheln
+    ra = filt(noise(d), "bandpass", (1500, 6500)) * (0.45 + 0.55 * np.abs(np.sin(2 * np.pi * 7 * ts(d)))) * env(d, [(0, 0), (0.1, 1), (0.65, 0.9), (d, 0)])
+    tr.add(ra, 0.32, 0.38, env(d, [(0, -0.6), (d, 0.6)]))
+    tr.add(voice(0.62, [(0, 620), (0.15, 820), (0.3, 640), (0.45, 840), (0.62, 640)], [(0, "u"), (0.15, "i"), (0.3, "u"), (0.45, "i"), (0.62, "u")], [(0, 0), (0.05, 1), (0.5, 0.9), (0.62, 0)], size=0.98), 0.42, 0.75)
+    tr.add(thud(170, 0.9), 1.18, 0.8)
+    tr.add(plopp(900, 420, 0.06), 1.25, 0.8)
+    tr.add(filt(noise(0.14), "highpass", 3000) * env(0.14, [(0, 0), (0.02, 1), (0.14, 0)]) * 0.4, 1.30, 0.6)      # Stacheln sträuben sich
+    lachen(tr, 1.45, 2.4, 5, 740, "i", 0.85, 0.96, 0.12)
+    for i, n in enumerate((76, 79, 84)):
+        tr.add(marimba(NOTE(n)), 2.48 + 0.08 * i, 0.42)
+    tr.save("igel")
+
+
+def quak(d=0.26, f=230):
+    x = voice(d, [(0, f * 0.8), (d * 0.4, f * 1.25), (d, f * 0.9)], [(0, "u"), (d * 0.25, "a"), (d * 0.7, "a"), (d, "e")], [(0, 0), (0.02, 1), (d * 0.7, 0.9), (d, 0)], breath=0.05, size=1.12, rough=0.05, vib=0)
+    return x * (0.45 + 0.55 * np.clip(np.sin(2 * np.pi * 42 * ts(d)), 0, 1))
+
+
+def frosch():
+    tr = Track(3.6)
+    tr.add(quak(0.27, 250), 0.16, 1.3)
+    tr.add(quak(0.32, 225), 0.55, 1.35)
+    huepf(tr, 1.00, 190, 620, 0.85)
+    juhu(tr, 1.08, 480, "ui", 0.46, 0.7, 1.08)
+    tr.add(whoosh(0.5, 350, 1500), 1.05, 0.35)
+    # Platsch mit Tropfen
+    tr.add(thud(150, 1.0), 1.60, 0.8)
+    tr.add(filt(noise(0.32), "bandpass", (500, 4500)) * env(0.32, [(0, 1), (0.06, 0.6), (0.32, 0)]) * 0.6, 1.60, 0.55)
+    for i in range(6):
+        tr.add(blubb(620 + 130 * (i * 5 % 4), 0.06), 1.66 + 0.055 * i, 0.38, 0.7 * (-1) ** i)
+    giggle(tr, [1.80 + 0.2 * i for i in range(4)], lambda i: (420, 440, 410, 390)[i], "e", 0.9, d=0.13, size=1.1)
+    for i, n in enumerate((84, 88, 91)):      # Krönchen blinkt
+        tr.add(bell(NOTE(n), 0.8), 2.62 + 0.06 * i, 0.3, -0.3 + 0.3 * i)
+    tr.save("frosch")
+
+
+def eule():
+    tr = Track(3.8)
+    hu = lambda d, f: voice(d, [(0, f * 0.92), (d * 0.3, f), (d, f * 0.9)], [(0, "u")], [(0, 0), (0.05, 1), (d * 0.6, 0.85), (d, 0)], breath=0.14, size=1.2, vib=0.01)
+    tr.add(hu(0.20, 400), 0.08, 1.0)
+    tr.add(hu(0.32, 440), 0.32, 1.1)
+    # Kopf dreht sich wie eine Spieldose: Ratsche und Klingen, am Ende rastet er ein
+    for i in range(12):
+        tr.add(filt(noise(0.012), "bandpass", (1800, 5000)) * np.linspace(1, 0, int(0.012 * SR)), 0.72 + 0.038 * i, 0.55, 0.8 * np.sin(i / 11 * 2 * np.pi))
+    tr.add(whistle(0.46, [(0, 600), (0.46, 1300)]), 0.72, 0.32, env(0.46, [(0, -0.7), (0.23, 0.7), (0.46, 0)]))
+    tr.add(bell(NOTE(91), 0.6), 1.20, 0.5)
+    tr.add(plopp(700, 500, 0.05), 1.36, 0.5)       # blinzeln
+    for i in range(4):            # Flügelschläge
+        tr.add(filt(noise(0.11), "bandpass", (250, 1500)) * env(0.11, [(0, 0), (0.04, 1), (0.11, 0)]) * 0.8, 1.54 + 0.11 * i, 0.75, 0.3 * (-1) ** i)
+    juhu(tr, 1.56, 480, "uo", 0.44, 0.7, 1.15)
+    tr.add(thud(180, 1.0), 2.06, 0.65)
+    giggle(tr, [2.20, 2.40, 2.60], lambda i: (470, 500, 440)[i], "u", 0.85, d=0.14, size=1.15)
+    tr.add(hu(0.30, 390), 2.82, 0.55)
+    tr.save("eule")
+
+
+def roboter():
+    tr = Track(3.6)
+    # Tanz: jede Pose mit Servo-Surren, Bass und Piepser
+    for i in range(9):
+        b = 0.15 + 0.28 * i
+        if i in (4, 5):
+            continue
+        tr.add(piep((660, 880, 740, 990, 0, 0, 880, 1175, 1320)[i], 0.09), b + 0.02, 0.62, 0.4 * (-1) ** i)
+        tr.add(piep((990, 1320, 1110, 1480, 0, 0, 1320, 1760, 1760)[i], 0.06), b + 0.15, 0.36, -0.4 * (-1) ** i)
+        tr.add(surren(0.10, 300, 520) * env(0.10, [(0, 0), (0.02, 1), (0.10, 0)]), b, 0.55, 0.4 * (-1) ** i)
+        tr.add(thud(200, 0.3, 0.16), b, 0.55)
+    # Kopf fährt aus und dreht sich
+    tr.add(boing(0.5, 240, 700), 1.24, 0.65)
+    tr.add(surren(0.66, 260, 620, 18) * env(0.66, [(0, 0), (0.08, 1), (0.55, 0.9), (0.66, 0)]), 1.30, 0.6, env(0.66, [(0, -0.8), (0.33, 0.8), (0.66, -0.2)]))
+    for i in range(7):
+        tr.add(piep(700 * 2 ** (i / 7), 0.05), 1.36 + 0.085 * i, 0.28, 0.8 * np.sin(i))
+    tr.add(marimba(NOTE(60), 0.2), 2.02, 0.9)
+    # Roboter-Kichern: „Bi-di-bip“
+    for i, f in enumerate((880, 1050, 880, 1175)):
+        tr.add(piep(f, 0.07, f * 1.2), 2.20 + 0.115 * i, 0.5)
+    for i, n in enumerate((79, 84, 91)):
+        tr.add(piep(NOTE(n), 0.11), 2.76 + 0.10 * i, 0.48, -0.3 + 0.3 * i)
+    tr.save("roboter")
+
+
+def krake():
+    tr = Track(3.6)
+    tr.add(blubb(260, 0.16), 0.08, 0.9)
+    tr.add(whoosh(0.85, 250, 1100), 0.26, 0.6, env(0.85, [(0, -0.8), (0.85, 0.8)]))
+    tr.add(boing(0.4, 200, 520), 0.25, 0.4)
+    juhu(tr, 0.38, 580, "ui", 0.62, 0.8, 1.0)
+    g = np.random.default_rng(9)
+    for i in range(22):           # Blasen steigen auf und platzen
+        tr.add(blubb(g.uniform(380, 1050), g.uniform(0.05, 0.11)), 0.36 + 0.088 * i + g.uniform(-.02, .02), g.uniform(0.25, 0.5), g.uniform(-0.9, 0.9))
+    tr.add(filt(noise(0.18), "bandpass", (300, 1600)) * env(0.18, [(0, 0), (0.02, 1), (0.18, 0)]) * 0.7, 1.15, 0.6)
+    tr.add(thud(170, 0.6), 1.15, 0.6)
+    for i in range(8):            # acht Arme winken: Unterwasser-Marimba
+        tr.add(marimba(NOTE((67, 71, 74, 79, 76, 74, 71, 79)[i])), 1.45 + 0.125 * i, 0.42, 0.8 * np.sin(i * 1.7))
+    lachen(tr, 1.45, 2.5, 5, 640, "i", 0.85)
+    for i in range(4):
+        tr.add(blubb(500 + 180 * i, 0.08), 2.62 + 0.09 * i, 0.55, -0.4 + 0.27 * i)
+    tr.save("krake", wet=0.24)
+
+
 if __name__ == "__main__":
-    stern()
-    schneemann()
-    wuschel()
+    import sys
+    alle = "stern schneemann wuschel gespenst kuerbis nikolaus rakete dino clown hase biene sonne eis igel frosch eule roboter krake".split()
+    for name in sys.argv[1:] or alle:
+        globals()[name]()

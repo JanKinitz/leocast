@@ -3,7 +3,7 @@ from kit import *
 s_ = np.linspace(0, 1, 17)
 bahn = lambda f: [(0, 0), (0.18, 0)] + [(0.18 + 1.32 * q, f(q)) for q in s_[1:]] + [(2.8, 0)]
 tap = {**FACE(c=0.18, l=1.50, a=1.72, b=2.45, n=4), **ARMS(1.0, c=0.18, l=1.5, a=1.72, n=4, st=0.18),
-       "dx": bahn(lambda q: 0.40 * math.sin(2 * math.pi * q) if 0 < q < 1 else 0.0),
+       "dx": bahn(lambda q: 0.27 * math.sin(2 * math.pi * q) if 0 < q < 1 else 0.0),
        "jump": bahn(lambda q: 0.20 * math.sin(4 * math.pi * q) if 0 < q < 1 else 0.0),
        "roll": bahn(lambda q: 0.42 * math.sin(2 * math.pi * q + 0.6) * math.sin(math.pi * q)),
        "yaw": [(0, 0), (0.18, 0), (0.45, 0.5), (0.85, -0.6), (1.2, -0.4), (1.5, 0.15), (1.7, 0), (2.8, 0)],

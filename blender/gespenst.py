@@ -33,4 +33,4 @@ for s, n in ((-1, "armL"), (1, "armR")):
     p0 = np.array([s * 0.56, -0.08, 1.08])
     pill(fig, "arm", p0, p0 + [s * 0.30, -0.10, -0.10], 0.13, 0.12, "weich", srgb(0xf4f4ff), arm_anim(n, p0, s))
 if __name__ == "__main__":
-    los(fig, C, "gespenst", 3.05, 1.27)
+    los(fig, C, "gespenst", 3.3, 1.40)
