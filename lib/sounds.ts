@@ -228,6 +228,11 @@ const seq = (n: number, step: number, f: (i: number, at: number) => void) => {
 };
 
 export const SOUNDS = {
+  // Ersatz, solange die Tonspur einer Figur noch lädt: zwei leise, tiefe Glöckchen
+  gentle: () => {
+    bell(523, 0, 0.22, 0.9);
+    bell(784, 0.18, 0.18, 0.9);
+  },
   // Gespenst: „Huuuu-huu“, schaurig mit Zittern, wandert durch den Raum, am Ende „Buh!“
   ghost: () => {
     tones([

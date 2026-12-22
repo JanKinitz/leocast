@@ -465,7 +465,8 @@ export function FigureTile({ figure }: { figure: Figure }) {
     <button
       className={`figure-tile anim-${figure.anim} ${active && !ready ? "active" : ""} ${ready ? "is-3d" : ""}`}
       onClick={() => {
-        playSound(figure.sound, sceneRef.current?.track);
+        const track = sceneRef.current?.track;
+        playSound(track || !FILM_FIGURES.has(figure.id) ? figure.sound : "gentle", track);
         if (sceneRef.current) sceneRef.current.tap();
         else setActive((n) => n + 1);
       }}
