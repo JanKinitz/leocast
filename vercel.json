@@ -2,7 +2,9 @@
   "git": {
     "deploymentEnabled": {
       "markers": false,
-      "fotos": false
+      "fotos": false,
+      "blender-render": false,
+      "filme": false
     }
   }
 }

@@ -109,7 +109,7 @@ def deform(P, tl, C):
     x, y = x * c - y * s, x * s + y * c
     r = C("roll", tl)
     c, s = np.cos(r), np.sin(r)
-    h = 0.95
+    h = getattr(C, "rollh", 0.95)      # Höhe der Drehachse beim Rollen
     x, zz = x * c + (zz - h) * s, -x * s + (zz - h) * c + h
     return np.stack([x + C("dx", tl), y, zz + C("jump", fast)], 1)
 

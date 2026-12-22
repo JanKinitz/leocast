@@ -6,8 +6,11 @@
 import type { FigureScene } from "@/lib/figures3d";
 import { loadTrack } from "@/lib/sounds";
 
-/** Figuren, die es schon als Blender-Film gibt; alle anderen laufen weiter in three.js */
-export const FILM_FIGURES = new Set(["stern", "schneemann", "wuschel"]);
+/** Figuren mit Blender-Film (seit 22.12.2026 alle); fehlt eine hier, läuft sie in three.js */
+export const FILM_FIGURES = new Set([
+  "gespenst", "kuerbis", "nikolaus", "stern", "rakete", "schneemann", "clown", "hase", "biene",
+  "sonne", "eis", "igel", "wuschel", "frosch", "eule", "roboter", "dino", "krake",
+]);
 
 const FADE = 90; // Millisekunden Überblendung zwischen Ruhe und Antippen
 const blobs = new Map<string, Promise<string>>();

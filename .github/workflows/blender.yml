@@ -1,0 +1,65 @@
+name: Blender-Filme
+
+# Rendert Figuren aus blender/ und legt die fertigen Filme in den Zweig „filme“.
+# Start: Push auf den Arbeitszweig „blender-render“ (Figurenliste in blender/auftrag.txt) oder von Hand.
+on:
+  workflow_dispatch:
+  push:
+    branches: [blender-render]
+
+permissions:
+  contents: write
+
+jobs:
+  liste:
+    runs-on: ubuntu-latest
+    outputs:
+      figuren: ${{ steps.l.outputs.figuren }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: l
+        run: echo "figuren=$(tr -s ' \n' '\n' < blender/auftrag.txt | grep . | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
+  rendern:
+    needs: liste
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        figur: ${{ fromJSON(needs.liste.outputs.figuren) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq ffmpeg libxrender1 libxi6 libxkbcommon0 libsm6 libgl1 libegl1 libxxf86vm1 libxfixes3
+          pip install -q bpy==5.3.1 scipy opencv-python-headless
+      - run: ./blender/film.sh ${{ matrix.figur }}
+        env:
+          OUT_DIR: ${{ runner.temp }}/bilder
+          ZIEL_DIR: ${{ runner.temp }}/filme
+      - uses: actions/upload-artifact@v4
+        with:
+          name: film-${{ matrix.figur }}
+          path: ${{ runner.temp }}/filme/*
+          if-no-files-found: error
+  ablegen:
+    needs: rendern
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: film-*
+          path: filme
+          merge-multiple: true
+      - run: |
+          cd filme && ls -la
+          printf '{ "git": { "deploymentEnabled": false } }\n' > vercel.json
+          git init -q -b filme
+          git config user.name leocast-bot
+          git config user.email leocast-bot@users.noreply.github.com
+          git add -A && git commit -qm "Fertige Figuren-Filme"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" filme
