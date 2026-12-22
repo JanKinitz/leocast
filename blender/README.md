@@ -4,6 +4,8 @@
 - `stern.py`, `schneemann.py`, `wuschel.py`: je eine Figur mit Ruhe-Schleife (idle) und Antipp-Bewegung (tap)
 - `schatten.py`: blendet den Bodenschatten am Bildrand aus
 
+- `toene.py`: Tonspuren passend zu den Antipp-Bewegungen; `python toene.py` schreibt `public/figuren3d/<figur>.mp3`
+
 Einrichten: `pip install bpy==5.3.1 scipy opencv-python-headless` (Python 3.13), dazu ffmpeg mit libvpx-vp9.
 
 Testbild: `python stern.py still idle 0.4 tap 1.8` · Film rendern und verpacken: `./film.sh stern` (ca. 20 Minuten je Figur)

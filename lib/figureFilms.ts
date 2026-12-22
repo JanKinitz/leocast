@@ -4,12 +4,14 @@
 // Je Figur gibt es eine Ruhe-Schleife und eine Antipp-Bewegung; beide beginnen und enden in derselben Haltung.
 // Quelle: Ordner blender/ (Python-Skripte), Ergebnis: public/figuren3d/
 import type { FigureScene } from "@/lib/figures3d";
+import { loadTrack } from "@/lib/sounds";
 
 /** Figuren, die es schon als Blender-Film gibt; alle anderen laufen weiter in three.js */
 export const FILM_FIGURES = new Set(["stern", "schneemann", "wuschel"]);
 
 const FADE = 90; // Millisekunden Überblendung zwischen Ruhe und Antippen
 const blobs = new Map<string, Promise<string>>();
+const tracks = new Map<string, AudioBuffer>();
 
 /** Film ganz laden (klappt so auch offline aus dem Speicher des Service Workers) */
 function load(src: string) {
@@ -79,7 +81,8 @@ export async function createFilmScene(host: HTMLElement, id: string): Promise<Fi
   idle.style.opacity = "1";
   tap.style.opacity = "0";
 
-  return {
+  const scene: FigureScene = {
+    track: tracks.get(id),
     tap() {
       // Nochmal tippen startet die Bewegung von vorn
       tapping = true;
@@ -110,4 +113,14 @@ export async function createFilmScene(host: HTMLElement, id: string): Promise<Fi
       }
     },
   };
+  // Tonspur nachladen; bis sie da ist (oder falls sie fehlt), klingt das einfache Geräusch
+  if (!scene.track) {
+    loadTrack(`/figuren3d/${id}.mp3`)
+      .then((t) => {
+        tracks.set(id, t);
+        scene.track = t;
+      })
+      .catch(() => {});
+  }
+  return scene;
 }

@@ -6,6 +6,8 @@ import { isAppPlaying } from "./appState";
 
 let ctx: AudioContext | null = null;
 let input: AudioNode | null = null;
+/** Eingang für fertig gemischte Tonspuren (Hall und Verdichtung sind schon drin): nur noch der Begrenzer */
+let direct: AudioNode | null = null;
 /** eigener Lautstärke-Regler je Antippen: ein neuer Ton blendet den vorigen schnell aus (kein Durcheinander) */
 let bus: GainNode | null = null;
 /** leichte Tonhöhen-Abweichung je Antippen, damit es nicht jedes Mal exakt gleich klingt */
@@ -30,6 +32,7 @@ function audio(): AudioContext | null {
     limit.ratio.value = 20;
     limit.attack.value = 0.002;
     limit.release.value = 0.1;
+    direct = limit;
     comp.connect(master).connect(limit).connect(ctx.destination);
     const hp = ctx.createBiquadFilter();
     hp.type = "highpass";
@@ -347,8 +350,17 @@ export const SOUNDS = {
 
 export type SoundName = keyof typeof SOUNDS;
 
-export function playSound(name: SoundName) {
+/** Tonspur zu einem Blender-Film laden; geht schon vor dem ersten Antippen */
+export async function loadTrack(src: string): Promise<AudioBuffer> {
+  const r = await fetch(src);
+  if (!r.ok) throw new Error(`Ton ${src}: ${r.status}`);
+  return new OfflineAudioContext(2, 1, 48000).decodeAudioData(await r.arrayBuffer());
+}
+
+/** Geräusch abspielen; mit track die passend zum Film gemischte Tonspur statt des erzeugten Tons */
+export function playSound(name: SoundName, track?: AudioBuffer) {
   if (isAppPlaying()) return;
+  const tapped = performance.now();
   const ac = audio();
   if (!ac) return;
   const go = () => {
@@ -361,7 +373,17 @@ export function playSound(name: SoundName) {
         setTimeout(() => old.disconnect(), 400);
       }
       bus = ac.createGain();
-      bus.connect(input || ac.destination);
+      bus.connect((track ? direct : input) || ac.destination);
+      if (track) {
+        const src = ac.createBufferSource();
+        src.buffer = track;
+        bus.gain.value = 0.6; // nur wenig lauter als die erzeugten Geräusche
+        src.connect(bus);
+        // Startet Android den Ton verspätet, springt er zur Stelle, an der der Film gerade ist
+        const late = (performance.now() - tapped) / 1000;
+        src.start(0, late > 0.06 ? late : 0);
+        return;
+      }
       P = 0.96 + Math.random() * 0.08;
       SOUNDS[name]();
     } catch {

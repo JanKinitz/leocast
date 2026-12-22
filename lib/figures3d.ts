@@ -23,7 +23,7 @@ type Built = {
   reset?: () => void;
 };
 
-export type FigureScene = { tap: () => void; start: () => void; stop: () => void; dispose: () => void };
+export type FigureScene = { tap: () => void; start: () => void; stop: () => void; dispose: () => void; /** eigene Tonspur (Blender-Filme) */ track?: AudioBuffer };
 
 export async function createFigureScene(canvas: HTMLCanvasElement, id: string, anim: Anim): Promise<FigureScene> {
   const THREE = await import("three");
