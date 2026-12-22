@@ -1,8 +1,1 @@
-{
-  "git": {
-    "deploymentEnabled": {
-      "markers": false,
-      "fotos": false
-    }
-  }
-}
+{ "git": { "deploymentEnabled": false } }
