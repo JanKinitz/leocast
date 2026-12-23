@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { FigureScene } from "@/lib/figures3d";
 import { FILM_FIGURES } from "@/lib/figureFilms";
+import { mondayOf, pairForMonday, type Season } from "@/lib/figureSchedule";
 import { playSound, type SoundName } from "@/lib/sounds";
 
 type Anim = "bounce" | "wobble" | "spin" | "float" | "hop" | "twinkle" | "launch" | "buzz" | "wave" | "roll";
@@ -13,8 +14,10 @@ type Anim = "bounce" | "wobble" | "spin" | "float" | "hop" | "twinkle" | "launch
 export type Figure = {
   id: string;
   name: string;
-  /** Zeitraum im Jahr als MMTT, z. B. [1015, 1102]; darf über den Jahreswechsel gehen */
-  season?: [number, number];
+  /** Nur zu bestimmten Zeiten, siehe lib/figureSchedule.ts; ohne Angabe das ganze Jahr */
+  season?: Season;
+  /** Neue Figur: erster Montag im Plan, z. B. "2027-01-11" */
+  since?: string;
   anim: Anim;
   sound: SoundName;
   art: ReactNode;
@@ -46,7 +49,7 @@ export const FIGURES: Figure[] = [
   {
     id: "gespenst",
     name: "Gespensti",
-    season: [1015, 1102],
+    season: { range: [1015, 1102], day: 1031 },
     anim: "float",
     sound: "ghost",
     art: (
@@ -61,7 +64,7 @@ export const FIGURES: Figure[] = [
   {
     id: "kuerbis",
     name: "Kürbi",
-    season: [1001, 1102],
+    season: { range: [1001, 1102] },
     anim: "bounce",
     sound: "pumpkin",
     art: (
@@ -77,7 +80,7 @@ export const FIGURES: Figure[] = [
   {
     id: "nikolaus",
     name: "Nikolaus",
-    season: [1201, 1207],
+    season: { range: [1201, 1206], day: 1206 },
     anim: "wave",
     sound: "santa",
     art: (
@@ -95,7 +98,7 @@ export const FIGURES: Figure[] = [
   {
     id: "stern",
     name: "Funkelstern",
-    season: [1208, 1226],
+    season: { range: [1207, 1226], day: 1224 },
     anim: "twinkle",
     sound: "sparkle",
     art: (
@@ -109,7 +112,7 @@ export const FIGURES: Figure[] = [
   {
     id: "rakete",
     name: "Raketi",
-    season: [1227, 102],
+    season: { range: [1228, 103], day: 1231 },
     anim: "launch",
     sound: "rocket",
     art: (
@@ -126,7 +129,7 @@ export const FIGURES: Figure[] = [
   {
     id: "schneemann",
     name: "Flocke",
-    season: [1201, 228],
+    season: { range: [1201, 228] },
     anim: "wobble",
     sound: "snowman",
     art: (
@@ -146,7 +149,7 @@ export const FIGURES: Figure[] = [
   {
     id: "clown",
     name: "Tröti",
-    season: [201, 305],
+    season: { easter: { from: -62, to: -46, day: -48 } },
     anim: "spin",
     sound: "clown",
     art: (
@@ -165,7 +168,7 @@ export const FIGURES: Figure[] = [
   {
     id: "hase",
     name: "Hoppel",
-    season: [315, 425],
+    season: { easter: { from: -21, to: 8, day: 0 } },
     anim: "hop",
     sound: "bunny",
     art: (
@@ -185,7 +188,7 @@ export const FIGURES: Figure[] = [
   {
     id: "biene",
     name: "Summsi",
-    season: [401, 615],
+    season: { range: [401, 615] },
     anim: "buzz",
     sound: "bee",
     art: (
@@ -203,7 +206,7 @@ export const FIGURES: Figure[] = [
   {
     id: "sonne",
     name: "Sunny",
-    season: [616, 831],
+    season: { range: [616, 831] },
     anim: "spin",
     sound: "sun",
     art: (
@@ -223,7 +226,7 @@ export const FIGURES: Figure[] = [
   {
     id: "eis",
     name: "Schlecki",
-    season: [620, 831],
+    season: { range: [601, 910] },
     anim: "wobble",
     sound: "icecream",
     art: (
@@ -240,7 +243,7 @@ export const FIGURES: Figure[] = [
   {
     id: "igel",
     name: "Pieks",
-    season: [901, 1130],
+    season: { range: [901, 1130] },
     anim: "roll",
     sound: "hedgehog",
     art: (
@@ -359,37 +362,25 @@ export const FIGURES: Figure[] = [
 ];
 
 // ---- Auswahl der Woche ----
-function mmdd(d: Date) {
-  return (d.getMonth() + 1) * 100 + d.getDate();
-}
-
-function inSeason(season: [number, number], today: number) {
-  const [from, to] = season;
-  return from <= to ? today >= from && today <= to : today >= from || today <= to;
-}
-
-function seasonLength([from, to]: [number, number]) {
-  const day = (v: number) => Math.floor(v / 100) * 31 + (v % 100);
-  return from <= to ? day(to) - day(from) : 12 * 31 - day(from) + day(to);
-}
-
-/** Zwei Figuren pro Woche: die passende zur Jahreszeit (die speziellste zuerst) und eine wechselnde */
+/** Zwei Figuren pro Woche; beide wechseln jeden Montag */
 export function figuresOfTheWeek(date = new Date()): Figure[] {
-  const week = Math.floor((date.getTime() / 86400000 + 3) / 7); // Wechsel jeden Montag
-  const today = mmdd(date);
-  const seasonal = FIGURES.filter((f) => f.season && inSeason(f.season, today)).sort(
-    (a, b) => seasonLength(a.season!) - seasonLength(b.season!),
-  );
-  const yearRound = FIGURES.filter((f) => !f.season);
-  const pick = (n: number) => yearRound[((week + n) % yearRound.length + yearRound.length) % yearRound.length];
-  // Kurze Anlässe (Nikolaus, Halloween, Silvester …) zeigen sich jede Woche, Jahreszeiten-Figuren (z. B. Igel im
-  // Herbst) nur jede zweite – so gibt es jede Woche etwas Neues zu entdecken
-  const special = seasonal.filter((f) => seasonLength(f.season!) <= 45);
-  const long = seasonal.filter((f) => seasonLength(f.season!) > 45);
-  const longPick = long.length ? long[Math.floor(week / 2) % long.length] : null;
-  if (special.length) return [special[0], week % 2 && longPick ? longPick : pick(0)];
-  if (longPick && week % 2 === 0) return [longPick, pick(0)];
-  return [pick(0), pick(3)];
+  return pairForMonday(FIGURES, mondayOf(date)).map((id) => FIGURES.find((f) => f.id === id)!);
+}
+
+/** Aktuelle Woche; wechselt auch, wenn die App über Montag offen blieb. Beim ersten Aufbau null (Seite ist vorgebaut) */
+export function useFigureWeek() {
+  const [week, setWeek] = useState<number | null>(null);
+  useEffect(() => {
+    const check = () => setWeek(mondayOf(new Date()));
+    check();
+    const timer = setInterval(check, 10 * 60000);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, []);
+  return week;
 }
 
 /** Blender-Film, wenn es ihn für die Figur gibt; klappt er nicht, die three.js-Figur */
@@ -488,7 +479,8 @@ export function FigureTile({ figure }: { figure: Figure }) {
 }
 
 /** Figuren in eine Reihe einstreuen: nach jedem 5. Inhalt eine, höchstens zwei pro Reihe */
-export function withFigures(children: ReactNode[], salt = 0, every = 5, max = 2): ReactNode[] {
+export function withFigures(children: ReactNode[], week: number | null, salt = 0, every = 5, max = 2): ReactNode[] {
+  if (week === null) return children;
   const figs = figuresOfTheWeek();
   const out: ReactNode[] = [];
   let used = 0;

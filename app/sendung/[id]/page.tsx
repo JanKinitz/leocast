@@ -11,7 +11,7 @@ import { podcastById } from "@/lib/library";
 import { episodeItem } from "@/lib/podcasts";
 import { getDownloads, isLiked, toggleLike, useStoreVersion } from "@/lib/store";
 import OfflinePicker from "@/components/OfflinePicker";
-import { withFigures } from "@/components/Figures";
+import { useFigureWeek, withFigures } from "@/components/Figures";
 import { prefetchMarkers } from "@/lib/markers";
 import { img } from "@/lib/img";
 
@@ -21,6 +21,7 @@ export default function Sendung() {
   const source = podcastById(id);
   const { feed, error } = useFeed(source);
   const online = useOnline();
+  const week = useFigureWeek();
   const [picking, setPicking] = useState(false);
 
   // Die drei neuesten Folgen vorab analysieren, damit Sprungmarken beim Abspielen schon bereitstehen
@@ -83,6 +84,7 @@ export default function Sendung() {
         <Rail title={online ? "Folgen" : "Ohne Internet hörbar"}>
           {withFigures(
             all.map((it) => <PlayTile key={it.id} item={it} more={all} wide />),
+            week,
             1,
           )}
         </Rail>

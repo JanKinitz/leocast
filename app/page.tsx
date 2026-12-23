@@ -3,7 +3,7 @@
 // Startseite: Meine Podcasts, Gute Nacht, Meine Musik (Weiterhören und Mag ich stehen unter „Ich“) – alles als wischbare Kachel-Reihen.
 import InstallBanner from "@/components/InstallBanner";
 import TopNav from "@/components/TopNav";
-import { withFigures } from "@/components/Figures";
+import { useFigureWeek, withFigures } from "@/components/Figures";
 import { LinkTile, Rail } from "@/components/Tiles";
 import { useFeed, useOnline, useSpotifyPlaylists } from "@/components/hooks";
 import { allPodcasts, colorFor, type PodcastSource } from "@/lib/library";
@@ -21,6 +21,7 @@ function hasOffline(source: PodcastSource) {
 export default function Home() {
   useStoreVersion();
   const online = useOnline();
+  const week = useFigureWeek();
   const { loggedIn } = useSpotifyPlaylists();
   // Meine Musik: nur was die Eltern im Elternbereich ausgewählt haben (Playlists, Alben).
   // Nur mit Spotify-Anmeldung auf diesem Gerät und mit Internet – sonst ließe sich nichts abspielen.
@@ -38,7 +39,7 @@ export default function Home() {
 
       {podcasts.length > 0 && (
         <Rail title="Meine Podcasts">
-          {withFigures(podcasts.map((s) => <PodcastTile key={s.id} source={s} />))}
+          {withFigures(podcasts.map((s) => <PodcastTile key={s.id} source={s} />), week)}
         </Rail>
       )}
 

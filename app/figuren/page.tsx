@@ -30,7 +30,7 @@ export default function FigurenPage() {
             className={`button ${teil === n ? "" : "secondary"}`}
             onClick={() => setTeil(n)}
           >
-            {n === 1 ? "Figuren 1–9" : "Figuren 10–18"}
+            {n === 1 ? `Figuren 1–${half}` : `Figuren ${half + 1}–${FIGURES.length}`}
           </Link>
         ))}
       </div>
