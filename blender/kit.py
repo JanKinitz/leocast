@@ -149,17 +149,17 @@ def blush(V, c, pts, r=0.12, col=0xff7f95, amt=0.8):
 class Gesicht:
     """Augen, Brauen und Mund auf einem Teil"""
 
-    def __init__(self, fig, part, ex, ez, er, iris, lid, mz=None, mw=0.17, mh=0.17, off=0.01, teeth=0, brow=0x553322, bz=None, bw=None, yaw=0.12, curve=0.42, sink=0.33, lidmat="haut", lash=0x1b1020, open_=78, boff=0.02):
+    def __init__(self, fig, part, ex, ez, er, iris, lid, mz=None, mw=0.17, mh=0.17, off=0.01, teeth=0, brow=0x553322, bz=None, bw=None, yaw=0.12, curve=0.42, sink=0.33, lidmat="haut", lash=0x1b1020, open_=78, boff=0.02, cx=0.0):
         self.bvh = fig.bvh(part)
         for s in (-1, 1):
-            Eye(fig, self.front(s * ex, ez) + np.array([0, er * sink, 0]), er, iris, lid, s, M[lidmat], M["auge"], yaw=yaw, lash=lash, open_=open_)
+            Eye(fig, self.front(cx + s * ex, ez) + np.array([0, er * sink, 0]), er, iris, lid, s, M[lidmat], M["auge"], yaw=yaw, lash=lash, open_=open_)
             if brow is not None:
                 w = bw or er * 0.5
-                c = self.front(s * ex * 1.06, bz or ez + er * 1.42, boff)
+                c = self.front(cx + s * ex * 1.06, bz or ez + er * 1.42, boff)
                 q = np.linspace(-1, 1, 24)
                 pipe(fig, "braue", np.stack([c[0] + q * w, c[1] + 0.02 * q ** 2, c[2] - 0.38 * w * q ** 2 - s * q * w * 0.2], 1), 0.3 * w * np.sqrt(1.02 - q ** 2) + 0.003, "haut", srgb(brow),
                      anim=lambda P, tl, C, t: P + np.array([0, 0, 0.045]) * (C("wide", tl) + 0.5 * C("joy", tl))[:, None], nu=12)
-        self.mouth = Mouth(fig, self.bvh, 0, mz, mw, mh, M["mund"], off=off, curve=curve, teeth=teeth) if mz else None
+        self.mouth = Mouth(fig, self.bvh, cx, mz, mw, mh, M["mund"], off=off, curve=curve, teeth=teeth) if mz else None
 
     def front(self, x, z, off=0.0):
         h = self.bvh.ray_cast(Vector((x, -5, z)), Vector((0, 1, 0)))
