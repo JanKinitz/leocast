@@ -359,6 +359,207 @@ export const FIGURES: Figure[] = [
       </>
     ),
   },
+  // ---- neu seit 28.12.2026 (nur als Blender-Film, ohne three.js-Fassung) ----
+  {
+    id: "mond",
+    name: "Mondi",
+    since: "2026-12-28",
+    anim: "float",
+    sound: "gentle",
+    art: (
+      <>
+        <path d="M78 22 a40 40 0 1 0 14 62 a32 32 0 0 1 -14 -62z" fill="#ffe48a" />
+        <Eyes cx={48} y={56} dx={11} r={6} />
+        <Smile cx={48} y={70} w={8} />
+      </>
+    ),
+  },
+  {
+    id: "faultier",
+    name: "Trödel",
+    since: "2026-12-28",
+    anim: "wave",
+    sound: "gentle",
+    art: (
+      <>
+        <rect x="12" y="14" width="96" height="8" rx="4" fill="#7a5233" />
+        <path d="M36 20 v36 M84 20 v36" stroke="#a98a68" strokeWidth="13" strokeLinecap="round" />
+        <ellipse cx="60" cy="80" rx="27" ry="28" fill="#a98a68" />
+        <circle cx="60" cy="58" r="25" fill="#f4e3c4" />
+        <Eyes y={55} dx={11} r={6} />
+        <Smile y={68} w={8} />
+      </>
+    ),
+  },
+  {
+    id: "einhorn",
+    name: "Glimmer",
+    since: "2026-12-28",
+    anim: "wobble",
+    sound: "gentle",
+    art: (
+      <>
+        <path d="M55 28 L60 6 L65 28z" fill="#ffd76a" />
+        <circle cx="88" cy="50" r="14" fill="#9ad4ff" />
+        <circle cx="86" cy="72" r="14" fill="#c9a8ff" />
+        <circle cx="78" cy="32" r="13" fill="#ff9ec4" />
+        <circle cx="58" cy="60" r="32" fill="#fffaf8" />
+        <Eyes cx={56} y={56} />
+        <Smile cx={56} y={74} w={9} />
+        <Cheeks cx={56} y={68} />
+      </>
+    ),
+  },
+  {
+    id: "katze",
+    name: "Mimi",
+    since: "2026-12-28",
+    anim: "bounce",
+    sound: "gentle",
+    art: (
+      <>
+        <path d="M30 48 L32 18 L54 34z M90 48 L88 18 L66 34z" fill="#f0a35c" />
+        <circle cx="60" cy="62" r="34" fill="#f0a35c" />
+        <ellipse cx="60" cy="76" rx="17" ry="12" fill="#fffaf2" />
+        <Eyes y={56} />
+        <Smile y={76} w={8} />
+        <Cheeks y={70} dx={26} />
+      </>
+    ),
+  },
+  {
+    id: "schnecke",
+    name: "Schnecki",
+    since: "2026-12-28",
+    anim: "wobble",
+    sound: "gentle",
+    art: (
+      <>
+        <path d="M14 100 H104 q4 -14 -16 -14 H44 V60 H26 V88z" fill="#ffc9a0" />
+        <circle cx="74" cy="64" r="28" fill="#b48cf0" />
+        <circle cx="74" cy="64" r="16" fill="#ff9fb8" />
+        <circle cx="74" cy="64" r="6" fill="#b48cf0" />
+        <circle cx="34" cy="48" r="20" fill="#ffd6b4" />
+        <Eyes cx={34} y={46} dx={8} r={5} />
+        <Smile cx={34} y={56} w={6} />
+      </>
+    ),
+  },
+  {
+    id: "wolke",
+    name: "Fluffi",
+    since: "2026-12-28",
+    anim: "float",
+    sound: "gentle",
+    art: (
+      <>
+        <g fill="#f6f8ff">
+          <circle cx="36" cy="66" r="21" />
+          <circle cx="60" cy="50" r="28" />
+          <circle cx="86" cy="66" r="20" />
+          <rect x="28" y="62" width="66" height="25" rx="12" />
+        </g>
+        <Eyes y={58} />
+        <Smile y={72} w={9} />
+        <Cheeks y={68} dx={25} />
+      </>
+    ),
+  },
+  {
+    id: "lebkuchen",
+    name: "Krümel",
+    season: { range: [1201, 1223] },
+    since: "2026-12-28",
+    anim: "wobble",
+    sound: "gentle",
+    art: (
+      <>
+        <path d="M60 64 L28 74 M60 64 L92 74 M60 84 L46 106 M60 84 L74 106" stroke="#c27a3c" strokeWidth="18" strokeLinecap="round" />
+        <ellipse cx="60" cy="78" rx="18" ry="20" fill="#c27a3c" />
+        <circle cx="60" cy="40" r="27" fill="#c27a3c" />
+        <Eyes y={38} dx={10} r={6} />
+        <Smile y={50} w={8} />
+        <circle cx="60" cy="74" r="3" fill="#e8344a" />
+        <circle cx="60" cy="86" r="3" fill="#4fb84a" />
+      </>
+    ),
+  },
+  {
+    id: "pinguin",
+    name: "Watschel",
+    season: { range: [107, 228] },
+    since: "2026-12-28",
+    anim: "wobble",
+    sound: "gentle",
+    art: (
+      <>
+        <ellipse cx="60" cy="64" rx="33" ry="42" fill="#35508f" />
+        <ellipse cx="60" cy="74" rx="22" ry="29" fill="#fffdf8" />
+        <circle cx="50" cy="46" r="13" fill="#fffdf8" />
+        <circle cx="70" cy="46" r="13" fill="#fffdf8" />
+        <Eyes y={46} dx={10} r={6} />
+        <path d="M54 56 H66 L60 65z" fill="#ff9f2e" />
+      </>
+    ),
+  },
+  {
+    id: "kaefer",
+    name: "Pünktchen",
+    season: { range: [401, 630] },
+    since: "2026-12-28",
+    anim: "buzz",
+    sound: "gentle",
+    art: (
+      <>
+        <ellipse cx="60" cy="74" rx="36" ry="32" fill="#ee2f36" />
+        <g fill="#2c2433">
+          <circle cx="34" cy="74" r="6" />
+          <circle cx="86" cy="74" r="6" />
+          <circle cx="60" cy="42" r="27" />
+        </g>
+        <circle cx="60" cy="47" r="20" fill="#ffd7b5" />
+        <Eyes y={45} dx={9} r={5.5} />
+        <Smile y={56} w={7} />
+      </>
+    ),
+  },
+  {
+    id: "buntstift",
+    name: "Spitzi",
+    season: { range: [908, 921], day: 914 },
+    since: "2026-12-28",
+    anim: "bounce",
+    sound: "gentle",
+    art: (
+      <>
+        <path d="M40 44 L60 8 L80 44z" fill="#f3cf9c" />
+        <path d="M53 21 L60 8 L67 21z" fill="#ff5f8f" />
+        <rect x="40" y="44" width="40" height="58" rx="3" fill="#2f8fe8" />
+        <rect x="40" y="94" width="40" height="12" rx="4" fill="#ffc93c" />
+        <Eyes y={62} dx={10} r={6} />
+        <Smile y={76} w={8} />
+      </>
+    ),
+  },
+  {
+    id: "laterne",
+    name: "Lumi",
+    season: { range: [1102, 1115], day: 1111 },
+    since: "2026-12-28",
+    anim: "wave",
+    sound: "gentle",
+    art: (
+      <>
+        <path d="M44 34 a16 16 0 0 1 32 0" stroke="#ffc531" strokeWidth="4" fill="none" />
+        <circle cx="60" cy="66" r="34" fill="#ffb04a" />
+        <rect x="46" y="30" width="28" height="8" rx="3" fill="#3a4aa8" />
+        <rect x="46" y="96" width="28" height="8" rx="3" fill="#3a4aa8" />
+        <Eyes y={62} />
+        <Smile y={76} w={9} />
+        <Cheeks y={72} />
+      </>
+    ),
+  },
 ];
 
 // ---- Auswahl der Woche ----

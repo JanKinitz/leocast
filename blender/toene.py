@@ -618,8 +618,189 @@ def krake():
     tr.save("krake", wet=0.24)
 
 
+# ---------------------------------------------------------------- Figuren vom 23.12.2026: von Anfang an ruhig, ohne Lachen
+def gaehnen(tr, at, d=0.9, f=330, vol=0.45, size=1.15):
+    tr.add(voice(d, [(0, f * 0.85), (d * 0.35, f * 1.25), (d, f * 0.7)], [(0, "u"), (d * 0.35, "a"), (d * 0.7, "o"), (d, "u")],
+                 [(0, 0), (d * 0.3, 0.9), (d * 0.6, 0.7), (d, 0)], breath=0.4, size=size, vib=0.006), at, vol)
+
+
+def summen(tr, at, d, f, vol=0.3, size=1.15):
+    """zufriedenes „Mmmh“ """
+    tr.add(voice(d, [(0, f), (d * 0.35, f * 1.15), (d, f * 0.88)], [(0, "m")], [(0, 0), (d * 0.3, 1), (d * 0.6, 0.8), (d, 0)], breath=0.15, size=size), at, vol)
+
+
+def rauschen(d, lo, hi, pts):
+    return filt(noise(d), "bandpass", (lo, hi)) * env(d, pts)
+
+
+def mond():
+    tr = Track(4.0)
+    gaehnen(tr, 0.45, 0.95, 320, 0.55)
+    tr.add(rauschen(0.7, 250, 1400, [(0, 0), (0.3, 1), (0.7, 0)]), 1.25, 0.16)            # einkuscheln
+    for i, n in enumerate((79, 76, 72, 74, 71, 67, 72)):                                    # Sternchen gehen an: Schlaflied
+        tr.add(bell(NOTE(n), 1.3, 0.4), 1.50 + 0.19 * i, 0.30, 0.6 * (-1) ** i)
+        tr.add(marimba(NOTE(n - 12), 0.7), 1.50 + 0.19 * i, 0.20)
+    summen(tr, 2.75, 0.6, 300, 0.22)
+    tr.save("mond", wet=0.34)
+
+
+def faultier():
+    tr = Track(4.0)
+    for at in (0.05, 1.20, 2.35):                                                           # Ast knarzt leise
+        for i in range(5):
+            tr.add(filt(noise(0.02), "bandpass", (300, 1100)) * np.linspace(1, 0, int(0.02 * SR)), at + 0.045 * i, 0.22)
+    summen(tr, 0.55, 0.9, 235, 0.40, 1.35)
+    for i, n in enumerate((60, 64, 67, 64, 62, 60)):                                        # sehr langsame Melodie, je Winken ein Ton
+        tr.add(marimba(NOTE(n), 0.8), 0.75 + 0.36 * i, 0.42, 0.35 * (-1) ** i)
+    for i in range(3):
+        tr.add(whoosh(0.4, 300, 900), 0.80 + 0.70 * i, 0.22, 0.5)
+    gaehnen(tr, 2.30, 0.8, 230, 0.32, 1.35)
+    tr.save("faultier", wet=0.26)
+
+
+def einhorn():
+    tr = Track(4.0)
+    for i in range(3):                                                                      # Mähne schütteln
+        tr.add(whoosh(0.28, 400, 1700), 0.18 + 0.27 * i, 0.45, 0.6 * (-1) ** i)
+    for i, n in enumerate((72, 76, 79)):                                                    # Horn leuchtet auf
+        tr.add(bell(NOTE(n), 1.4, 0.4), 0.95 + 0.10 * i, 0.26)
+    for i, n in enumerate((60, 62, 64, 67, 69, 72, 74, 76)):                                # Regenbogen: sanftes Harfen-Glissando
+        tr.add(marimba(NOTE(n), 0.9), 1.18 + 0.10 * i, 0.32, -0.8 + 0.23 * i)
+        tr.add(bell(NOTE(n + 12), 1.1, 0.3), 1.19 + 0.10 * i, 0.12, -0.8 + 0.23 * i)
+    summen(tr, 1.95, 0.7, 340, 0.24)
+    for i, n in enumerate((76, 72, 67)):
+        tr.add(bell(NOTE(n), 1.2, 0.3), 2.55 + 0.17 * i, 0.20, 0.3 * i - 0.3)
+    tr.save("einhorn", wet=0.32)
+
+
+def katze():
+    tr = Track(4.0)
+    # leises, langgezogenes „Miau“ beim Strecken
+    d = 0.70
+    tr.add(voice(d, [(0, 420), (0.2, 560), (0.45, 520), (d, 380)], [(0, "m"), (0.10, "i"), (0.28, "a"), (0.5, "a"), (d, "u")], [(0, 0), (0.12, 0.8), (0.35, 1), (d, 0)], breath=0.14, size=1.05, vib=0.006), 0.38, 0.50)
+    tr.add(rauschen(0.4, 300, 1500, [(0, 0), (0.15, 1), (0.4, 0)]), 1.25, 0.16)
+    # Schnurren: weiches Pulsen, ein und aus
+    d = 1.75
+    t = ts(d)
+    puls = 0.5 + 0.5 * np.sin(2 * np.pi * 25 * t)
+    s = filt(noise(d), "bandpass", (140, 520)) * puls ** 2 * (0.65 + 0.35 * np.sin(2 * np.pi * 1.15 * t - 0.6))
+    tr.add(s * env(d, [(0, 0), (0.3, 1), (1.35, 0.9), (d, 0)]), 1.50, 0.95)
+    spieluhr(tr, [1.70, 2.05, 2.40, 2.75], motiv=2, vol=0.16)
+    tr.save("katze", wet=0.2)
+
+
+def schnecke():
+    tr = Track(4.1)
+    tr.add(whistle(0.6, [(0, 820), (0.6, 380)]), 0.22, 0.45)                                 # rein ins Haus
+    tr.add(thud(190, 0.5, 0.2), 0.88, 0.40)
+    tr.add(plopp(900, 700, 0.03), 1.05, 0.55)                                                # Lichtschalter
+    tr.add(bell(NOTE(76), 1.2, 0.4), 1.12, 0.32)
+    for i, n in enumerate((67, 71, 74, 71)):                                                 # gemütlich drinnen
+        tr.add(marimba(NOTE(n), 0.8), 1.25 + 0.19 * i, 0.30, 0.25 * (-1) ** i)
+    for i in range(3):                                                                       # Rauchwölkchen
+        tr.add(rauschen(0.16, 300, 1200, [(0, 0), (0.05, 1), (0.16, 0)]), 1.30 + 0.28 * i, 0.16, 0.4)
+    tr.add(whistle(0.5, [(0, 420), (0.5, 800)]), 2.02, 0.40)                                 # und wieder heraus
+    summen(tr, 2.55, 0.5, 330, 0.26)
+    for i, n in enumerate((72, 76, 79)):
+        tr.add(bell(NOTE(n), 1.1, 0.4), 2.62 + 0.14 * i, 0.24, -0.3 + 0.3 * i)
+    tr.save("schnecke", wet=0.26)
+
+
+def wolke():
+    tr = Track(4.0)
+    summen(tr, 0.12, 0.42, 300, 0.26)
+    d = 1.5                                                                                  # leiser Landregen
+    tr.add(rauschen(d, 900, 4200, [(0, 0), (0.3, 1), (1.05, 0.9), (d, 0)]), 0.50, 0.12)
+    g = np.random.default_rng(6)
+    for i in range(20):
+        tr.add(blubb(g.uniform(520, 980), 0.045), 0.62 + 0.058 * i + g.uniform(-.02, .02), g.uniform(0.10, 0.22), g.uniform(-0.8, 0.8))
+    for i, n in enumerate((60, 64, 67, 72, 76)):                                             # Blume wächst
+        tr.add(marimba(NOTE(n), 0.9), 1.10 + 0.17 * i, 0.38, -0.4 + 0.2 * i)
+    tr.add(bell(NOTE(84), 1.3, 0.4), 1.96, 0.28)
+    spieluhr(tr, [2.25, 2.55, 2.85], motiv=2, vol=0.20)
+    tr.save("wolke", wet=0.28)
+
+
+def lebkuchen():
+    tr = Track(3.9)
+    tr.add(whoosh(0.8, 300, 1100), 0.25, 0.40, env(0.8, [(0, -0.7), (0.8, 0.7)]))
+    for i, n in enumerate((67, 72, 76, 72)):                                                 # Drehung: kleiner Walzer
+        tr.add(marimba(NOTE(n), 0.6), 0.30 + 0.22 * i, 0.38, 0.4 * (-1) ** i)
+    tr.add(thud(190, 0.6, 0.2), 1.20, 0.35)
+    g = np.random.default_rng(12)
+    for i in range(16):                                                                      # Puderzucker: feines, leises Glitzern
+        tr.add(bell(NOTE(g.choice([79, 81, 84, 86, 88])), 0.8, 0.3), 0.90 + 0.105 * i, 0.09, g.uniform(-0.9, 0.9))
+    summen(tr, 1.40, 0.55, 320, 0.26)
+    spieluhr(tr, [2.0, 2.27, 2.54, 2.81], motiv=0, vol=0.22)
+    tr.save("lebkuchen", wet=0.28)
+
+
+def pinguin():
+    tr = Track(4.2)
+    for i, at in enumerate((0.18, 0.40, 0.62)):                                              # Watschelschritte
+        tr.add(thud(230, 0.6, 0.12), at, 0.40, 0.4 * (-1) ** i)
+        tr.add(crunch(0.09), at, 0.35, 0.4 * (-1) ** i)
+    tr.add(thud(150, 0.8, 0.25), 1.08, 0.45)
+    d = 1.0                                                                                  # Rutschen: Gleiten mit fallendem Ton
+    tr.add(rauschen(d, 500, 2600, [(0, 0), (0.1, 1), (0.5, 0.6), (d, 0)]), 1.08, 0.20, env(d, [(0, -0.7), (d, 0.5)]))
+    tr.add(whistle(0.9, [(0, 900), (0.9, 480)]), 1.10, 0.34, env(0.9, [(0, -0.7), (0.9, 0.5)]))
+    tr.add(whistle(0.35, [(0, 480), (0.35, 760)]), 2.02, 0.28)
+    for i in range(4):                                                                       # Schnee abschütteln
+        tr.add(rauschen(0.09, 500, 2200, [(0, 0), (0.03, 1), (0.09, 0)]), 2.58 + 0.10 * i, 0.22, 0.4 * (-1) ** i)
+    for i, n in enumerate((72, 76, 79, 76)):
+        tr.add(bell(NOTE(n), 1.1, 0.4), 2.80 + 0.16 * i, 0.24, 0.3 * (-1) ** i)
+    tr.save("pinguin", wet=0.26)
+
+
+def kaefer():
+    tr = Track(3.9)
+    tr.add(plopp(420, 700, 0.06), 0.22, 0.45)                                                # Deckflügel klappen auf
+    d = 1.62
+    t = ts(d)
+    f = 150 * (1 + 0.10 * np.sin(2 * np.pi * t / d))
+    p = 2 * np.pi * np.cumsum(f) / SR
+    y = sum(np.sin(h * p + h) / h ** 1.3 for h in range(1, 7)) * (0.75 + 0.25 * np.sin(2 * np.pi * 23 * t))
+    tr.add(filt(y, "bandpass", (150, 1100)) * 0.3 * env(d, [(0, 0), (0.25, 1), (1.3, 0.8), (d, 0)]), 0.48, 0.55, 0.6 * np.sin(2 * np.pi * t / d))
+    for i, n in enumerate((67, 69, 72, 76, 74, 72, 69)):                                     # Rundflug
+        tr.add(marimba(NOTE(n), 0.6), 0.62 + 0.20 * i, 0.32, 0.6 * np.sin(i))
+    tr.add(thud(210, 0.5, 0.16), 2.08, 0.35)
+    tr.add(plopp(620, 400, 0.05), 2.42, 0.40)
+    spieluhr(tr, [2.35, 2.62, 2.89], motiv=2, vol=0.22)
+    tr.save("kaefer", wet=0.24)
+
+
+def buntstift():
+    tr = Track(4.0)
+    # Malen: leises Kratzen auf Papier in zwei Bögen, dazu die Melodie des Herzens
+    d = 1.42
+    t = ts(d)
+    tr.add(rauschen(d, 900, 3200, [(0, 0), (0.1, 1), (0.68, 0.5), (0.76, 1), (1.3, 0.8), (d, 0)]) * (0.6 + 0.4 * np.abs(np.sin(2 * np.pi * 5.5 * t))), 0.45, 0.10, env(d, [(0, 0.2), (0.35, 0.9), (0.7, 0.4), (1.05, 0.0), (d, 0.4)]))
+    for i, n in enumerate((72, 76, 74, 71, 67, 69, 71, 72)):
+        tr.add(marimba(NOTE(n), 0.7), 0.48 + 0.175 * i, 0.32, 0.4)
+    for i, n in enumerate((72, 76, 79, 84)):                                                 # Herz ist fertig
+        tr.add(bell(NOTE(n), 1.3, 0.4), 1.98 + 0.05 * i, 0.24, 0.1 + 0.15 * i)
+    summen(tr, 2.15, 0.55, 340, 0.26)
+    spieluhr(tr, [2.55, 2.85], motiv=2, vol=0.18)
+    tr.save("buntstift", wet=0.26)
+
+
+def laterne():
+    tr = Track(4.2)
+    tr.add(rauschen(0.5, 250, 1000, [(0, 0), (0.25, 1), (0.5, 0)]), 0.45, 0.20)               # Licht wächst an
+    for i, (n, at) in enumerate(((60, .55), (64, .72), (67, .89))):                          # warmer, liegender Akkord
+        d = 2.6
+        t = ts(d)
+        y = (np.sin(2 * np.pi * NOTE(n) * t) + 0.3 * np.sin(4 * np.pi * NOTE(n) * t)) * env(d, [(0, 0), (0.6, 1), (1.6, 0.7), (d, 0)])
+        tr.add(y, at, 0.10, -0.4 + 0.4 * i)
+    for i, n in enumerate((72, 74, 76, 72, 74, 76, 79)):                                     # eigene kleine Laternen-Melodie
+        tr.add(bell(NOTE(n), 1.2, 0.3), 1.00 + 0.27 * i, 0.24, 0.5 * np.sin(1.2 * i))
+    for i in range(3):
+        tr.add(whoosh(0.5, 250, 700), 0.80 + 0.62 * i, 0.16, 0.5 * (-1) ** i)
+    tr.save("laterne", wet=0.32)
+
+
 if __name__ == "__main__":
     import sys
-    alle = "stern schneemann wuschel gespenst kuerbis nikolaus rakete dino clown hase biene sonne eis igel frosch eule roboter krake".split()
+    alle = "stern schneemann wuschel gespenst kuerbis nikolaus rakete dino clown hase biene sonne eis igel frosch eule roboter krake mond faultier einhorn katze schnecke wolke lebkuchen pinguin kaefer buntstift laterne".split()
     for name in sys.argv[1:] or alle:
         globals()[name]()

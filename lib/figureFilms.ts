@@ -10,6 +10,7 @@ import { loadTrack } from "@/lib/sounds";
 export const FILM_FIGURES = new Set([
   "gespenst", "kuerbis", "nikolaus", "stern", "rakete", "schneemann", "clown", "hase", "biene",
   "sonne", "eis", "igel", "wuschel", "frosch", "eule", "roboter", "dino", "krake",
+  "mond", "faultier", "einhorn", "katze", "schnecke", "wolke", "lebkuchen", "pinguin", "kaefer", "buntstift", "laterne",
 ]);
 
 const FADE = 90; // Millisekunden Überblendung zwischen Ruhe und Antippen

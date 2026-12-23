@@ -1,19 +1,21 @@
 "use client";
 
-// Alle Figuren auf einen Blick (für Eltern und zum Prüfen). /figuren?teil=2 zeigt die zweite Hälfte –
+// Alle Figuren auf einen Blick (für Eltern und zum Prüfen), je zehn pro Seite (/figuren?teil=2 …) –
 // Browser erlauben nur etwa 16 3D-Flächen gleichzeitig.
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { FIGURES, FigureTile } from "@/components/Figures";
 import { IconBack } from "@/components/Icons";
 
+const PER_PAGE = 10;
+
 export default function FigurenPage() {
   const [teil, setTeil] = useState(1);
   useEffect(() => {
     setTeil(Number(new URLSearchParams(window.location.search).get("teil")) || 1);
   }, []);
-  const half = Math.ceil(FIGURES.length / 2);
-  const list = teil === 2 ? FIGURES.slice(half) : FIGURES.slice(0, half);
+  const parts = Array.from({ length: Math.ceil(FIGURES.length / PER_PAGE) }, (_, i) => i + 1);
+  const list = FIGURES.slice((teil - 1) * PER_PAGE, teil * PER_PAGE);
   return (
     <main className="page">
       <header className="world-head">
@@ -23,14 +25,14 @@ export default function FigurenPage() {
         <h1 className="world-title">Alle Figuren</h1>
       </header>
       <div className="pill-bar" style={{ display: "flex", gap: 8, padding: "0 16px 8px" }}>
-        {[1, 2].map((n) => (
+        {parts.map((n) => (
           <Link
             key={n}
-            href={n === 2 ? "/figuren?teil=2" : "/figuren"}
+            href={n === 1 ? "/figuren" : `/figuren?teil=${n}`}
             className={`button ${teil === n ? "" : "secondary"}`}
             onClick={() => setTeil(n)}
           >
-            {n === 1 ? `Figuren 1–${half}` : `Figuren ${half + 1}–${FIGURES.length}`}
+            {`${(n - 1) * PER_PAGE + 1}–${Math.min(n * PER_PAGE, FIGURES.length)}`}
           </Link>
         ))}
       </div>

@@ -27,6 +27,7 @@ export type FigureScene = { tap: () => void; start: () => void; stop: () => void
 
 export async function createFigureScene(canvas: HTMLCanvasElement, id: string, anim: Anim): Promise<FigureScene> {
   const THREE = await import("three");
+  if (!BUILDERS[id]) throw new Error(`Keine 3D-Fassung für ${id}`); // die gezeichnete Figur bleibt stehen
   const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: "low-power" });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2.5));
   // echte weiche Schatten: Mütze auf Gesicht, Arm auf Bauch, Figur auf Boden
@@ -91,7 +92,7 @@ export async function createFigureScene(canvas: HTMLCanvasElement, id: string, a
   ground.receiveShadow = true;
   scene.add(ground);
 
-  const built = BUILDERS[id]?.(THREE) || BUILDERS.wuschel(THREE);
+  const built = BUILDERS[id](THREE);
   // Federung: staucht und streckt die ganze Figur vom Boden aus (Atmen, Antippen)
   const GROUND = -1.1;
   const spring = new THREE.Group();

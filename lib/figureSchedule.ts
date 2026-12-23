@@ -68,14 +68,22 @@ const fits = (f: Planned, monday: number) =>
 /** Saisonfiguren kommen frühestens nach drei Wochen wieder */
 const SEASON_GAP = 3;
 
+const known = new Map<number, [string, string]>();
+
 export function pairForMonday(figures: Planned[], monday: number): [string, string] {
+  let pair = known.get(monday);
+  if (!pair) known.set(monday, (pair = plan(figures, monday)));
+  return pair;
+}
+
+function plan(figures: Planned[], monday: number): [string, string] {
   const last = new Map<string, number>();
   let pair = START_PAIR.filter((id) => figures.some((f) => f.id === id));
   pair.forEach((id) => last.set(id, START));
   // höchstens 20 Jahre vorausrechnen (falsch gestellte Uhr)
   const end = Math.min(monday, START + 7 * 52 * 20);
   for (let m = START + 7; m <= end; m += 7) {
-    const age = (f: Planned) => (last.has(f.id) ? (m - last.get(f.id)!) / 7 : 1000 - figures.indexOf(f));
+    const age = (f: Planned) => (last.has(f.id) ? (m - last.get(f.id)!) / 7 : (f.since ? 2000 : 1000) - figures.indexOf(f)); // neue Figuren zuerst
     const free = figures.filter((f) => !pair.includes(f.id) && fits(f, m));
     const next: Planned[] = free.filter((f) => hasFeast(f, m)).slice(0, 2);
     // Wer nächste Woche sein Fest hat, wartet bis dahin
